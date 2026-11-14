@@ -128,10 +128,9 @@ class _PromptContent extends StatelessWidget {
             header: true,
             child: Text(
               'Keep your links safe and on all your devices',
-              style: serifStyle(
+              style: headlineStyle(
                 20,
                 height: 26,
-                weight: FontWeight.w600,
                 color: theme.colorScheme.onSurface,
               ),
             ),
@@ -140,10 +139,9 @@ class _PromptContent extends StatelessWidget {
           Text(
             'Sign in with Google to sync your bookmarks. '
             'You can keep using the app without an account.',
-            style: serifStyle(
+            style: sansStyle(
               15,
               height: 21,
-              italic: true,
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),

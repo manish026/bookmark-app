@@ -1,43 +1,54 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Serif family bundled by the app (Newsreader, variable).
-const bookmarkSerifFamily = 'Newsreader';
+/// UI family bundled by the app (Inter, variable).
+const bookmarkSansFamily = 'Inter';
 
-/// Sans family bundled by the app (Roboto Flex, variable).
-const bookmarkSansFamily = 'RobotoFlex';
+/// Brand and headline family bundled by the app (Roboto Flex, variable).
+const bookmarkHeadlineFamily = 'RobotoFlex';
 
-/// A serif style of the design. The fonts are variable, so the weight axis
-/// is set explicitly or semi-bold would render as regular.
-TextStyle serifStyle(
+TextStyle _style(
+  String family,
   double size, {
+  required FontWeight weight,
   double? height,
-  FontWeight weight = FontWeight.w400,
-  bool italic = false,
   Color? color,
 }) => TextStyle(
-  fontFamily: bookmarkSerifFamily,
-  fontFamilyFallback: const ['serif'],
+  fontFamily: family,
+  fontFamilyFallback: const ['sans-serif'],
   fontSize: size,
   height: height == null ? null : height / size,
   fontWeight: weight,
-  fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+  fontStyle: FontStyle.normal,
   fontVariations: [FontVariation.weight(weight.value.toDouble())],
-  letterSpacing: 0,
   color: color,
 );
 
-/// A sans style of the design (see [serifStyle]).
+/// A headline style of the design (brand, section titles, card titles,
+/// sheet and empty-state headings). The fonts are variable, so the weight
+/// axis is set explicitly or semi-bold would render as regular.
+TextStyle headlineStyle(
+  double size, {
+  double? height,
+  FontWeight weight = FontWeight.w600,
+  Color? color,
+}) => _style(
+  bookmarkHeadlineFamily,
+  size,
+  height: height,
+  weight: weight,
+  color: color,
+);
+
+/// A UI text style of the design (see [headlineStyle]).
 TextStyle sansStyle(
   double size, {
   double? height,
   FontWeight weight = FontWeight.w400,
   Color? color,
-}) => TextStyle(
-  fontFamily: bookmarkSansFamily,
-  fontFamilyFallback: const ['sans-serif'],
-  fontSize: size,
-  height: height == null ? null : height / size,
-  fontWeight: weight,
-  fontVariations: [FontVariation.weight(weight.value.toDouble())],
+}) => _style(
+  bookmarkSansFamily,
+  size,
+  height: height,
+  weight: weight,
   color: color,
 );

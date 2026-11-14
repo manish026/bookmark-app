@@ -64,7 +64,8 @@ IconData sourceIcon(BookmarkSource source) => switch (source) {
 
 /// The 96px thumbnail of a card: the preview image (only when
 /// [isSafeImageUrl]) with a per-source overlay, or a tinted tile with the
-/// source icon when there is no usable image.
+/// source icon when there is no usable image. Radius, fill, outline and
+/// shadow come from [BookmarkPalette].
 class BookmarkImage extends ConsumerWidget {
   const BookmarkImage({
     required this.source,
@@ -80,43 +81,89 @@ class BookmarkImage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = BookmarkPalette.of(context);
-    final chip = palette.sourceChip(source);
-    final tile = ColoredBox(
-      key: const ValueKey('source-tile'),
-      color: chip.background,
-      child: Center(
-        child: Icon(
-          sourceIcon(source),
-          color: chip.foreground,
-          size: size * 34 / 96,
+    final tile = _SourceTile(source: source, size: size);
+    final url = imageUrl;
+    final hasImage = url != null && url.isNotEmpty && isSafeImageUrl(url);
+    final radius = BorderRadius.circular(palette.thumbnailRadius);
+    return ExcludeSemantics(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: palette.thumbnailShadow,
+        ),
+        child: Container(
+          width: size,
+          height: size,
+          clipBehavior: Clip.antiAlias,
+          foregroundDecoration: palette.thumbnailBorder.a == 0
+              ? null
+              : BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(color: palette.thumbnailBorder),
+                ),
+          decoration: BoxDecoration(
+            color: palette.thumbnailBackground,
+            borderRadius: radius,
+          ),
+          child: hasImage
+              ? Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ref.watch(bookmarkImageBuilderProvider)(context, url, tile),
+                    ...switch (source) {
+                      BookmarkSource.youtube => [const _PlayOverlay()],
+                      BookmarkSource.substack => [const _ReadOverlay()],
+                      _ => const <Widget>[],
+                    },
+                  ],
+                )
+              : tile,
         ),
       ),
     );
-    final url = imageUrl;
-    final hasImage = url != null && url.isNotEmpty && isSafeImageUrl(url);
-    return ExcludeSemantics(
-      child: Container(
-        width: size,
-        height: size,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: palette.mutedFill,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: palette.cardBorder),
-        ),
-        child: hasImage
-            ? Stack(
-                fit: StackFit.expand,
-                children: [
-                  ref.watch(bookmarkImageBuilderProvider)(context, url, tile),
-                  ...switch (source) {
-                    BookmarkSource.youtube => [const _PlayOverlay()],
-                    BookmarkSource.substack => [const _ReadOverlay()],
-                    _ => const <Widget>[],
-                  },
-                ],
-              )
-            : tile,
+  }
+}
+
+/// The tile shown without a usable image: the source icon (filled, 36px at
+/// the 96px size) on the source's chip tint with a faint circle in the
+/// corner.
+class _SourceTile extends StatelessWidget {
+  const _SourceTile({required this.source, required this.size});
+
+  final BookmarkSource source;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final chip = BookmarkPalette.of(context).sourceChip(source);
+    final circle = size * 56 / 96;
+    return ColoredBox(
+      key: const ValueKey('source-tile'),
+      color: chip.background,
+      child: Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.hardEdge,
+        children: [
+          Positioned(
+            right: -circle / 4,
+            bottom: -circle / 4,
+            width: circle,
+            height: circle,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: chip.foreground.withValues(alpha: 0.1),
+              ),
+            ),
+          ),
+          Center(
+            child: Icon(
+              sourceIcon(source),
+              color: chip.foreground,
+              size: size * 36 / 96,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -126,45 +173,55 @@ class _PlayOverlay extends StatelessWidget {
   const _PlayOverlay();
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    key: const ValueKey('play-overlay'),
-    color: const Color(0x26000000),
-    child: Center(
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: const BoxDecoration(
-          color: Color(0xE6FFFFFF),
-          shape: BoxShape.circle,
-          boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 4)],
+  Widget build(BuildContext context) {
+    final palette = BookmarkPalette.of(context);
+    return ColoredBox(
+      key: const ValueKey('play-overlay'),
+      color: palette.playScrim,
+      child: Center(
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: palette.playCircle,
+            shape: BoxShape.circle,
+            border: palette.playCircleBorder.a == 0
+                ? null
+                : Border.all(color: palette.playCircleBorder),
+            boxShadow: const [
+              BoxShadow(color: Color(0x33000000), blurRadius: 4),
+            ],
+          ),
+          child: Icon(Icons.play_arrow, size: 20, color: palette.playIcon),
         ),
-        // Terracotta on white in both themes, as in the design.
-        child: const Icon(Icons.play_arrow, size: 20, color: Color(0xFF9E5A38)),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ReadOverlay extends StatelessWidget {
   const _ReadOverlay();
 
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
-    key: ValueKey('read-overlay'),
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        stops: [0.45, 1],
-        colors: [Color(0x00000000), Color(0x99000000)],
+  Widget build(BuildContext context) {
+    final scrim = BookmarkPalette.of(context).readScrim;
+    return DecoratedBox(
+      key: const ValueKey('read-overlay'),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0.45, 1],
+          colors: [scrim.withValues(alpha: 0), scrim],
+        ),
       ),
-    ),
-    child: Align(
-      alignment: Alignment.bottomLeft,
-      child: Padding(
-        padding: EdgeInsets.all(6),
-        child: Icon(Icons.menu_book, size: 14, color: Color(0xFFFFFFFF)),
+      child: const Align(
+        alignment: Alignment.bottomLeft,
+        child: Padding(
+          padding: EdgeInsets.all(6),
+          child: Icon(Icons.menu_book, size: 14, color: Color(0xFFFFFFFF)),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

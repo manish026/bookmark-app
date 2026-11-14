@@ -89,16 +89,18 @@ Future<void> _pump(WidgetTester tester, Harness h, {bool phone = true}) async {
 
 void main() {
   group('header and section row', () {
-    testWidgets('brand once, Inbox title, unread badge, sort pill', (
+    testWidgets('brand once, Inbox title, item badge, sort pill', (
       tester,
     ) async {
       final h = await _seeded();
       await _pump(tester, h);
       expect(find.text('Bookmarks'), findsOneWidget);
+      // The ' / Library' path is for wide layouts only.
+      expect(find.text(' / Library'), findsNothing);
       expect(find.byIcon(Icons.auto_stories), findsWidgets);
       expect(_sectionTitle(tester), 'Inbox');
-      expect(find.text('2 unread'), findsOneWidget);
-      expect(find.text('Newest first'), findsOneWidget);
+      expect(find.text('3 items'), findsOneWidget);
+      expect(find.text('Recent'), findsOneWidget);
       expect(_cardTitles(tester), [
         'Cat video',
         'Reddit thread',
@@ -111,7 +113,7 @@ void main() {
       await _pump(tester, h);
       await tester.tap(find.byKey(const ValueKey('sort-toggle')));
       await tester.pumpAndSettle();
-      expect(find.text('Oldest first'), findsOneWidget);
+      expect(find.text('Oldest'), findsOneWidget);
       expect(_cardTitles(tester), [
         'Plain article',
         'Reddit thread',
@@ -119,8 +121,61 @@ void main() {
       ]);
       await tester.tap(find.byKey(const ValueKey('sort-toggle')));
       await tester.pumpAndSettle();
-      expect(find.text('Newest first'), findsOneWidget);
+      expect(find.text('Recent'), findsOneWidget);
       expect(_cardTitles(tester).first, 'Cat video');
+    });
+
+    testWidgets('the item badge counts what the view and filters show', (
+      tester,
+    ) async {
+      final h = await _seeded();
+      await _pump(tester, h);
+      String badge() => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('unread-badge')),
+              matching: find.byType(Text),
+            ),
+          )
+          .data!;
+      expect(badge(), '3 items');
+      await tester.tap(find.byKey(const ValueKey('filter-chip:Reddit')));
+      await tester.pumpAndSettle();
+      expect(badge(), '1 item');
+      await tester.tap(find.byKey(const ValueKey('filter-chip:Reddit')));
+      await tester.pumpAndSettle();
+      await tester.tap(_nav('Unread'));
+      await tester.pumpAndSettle();
+      expect(badge(), '2 items');
+      await tester.tap(_nav('Archive'));
+      await tester.pumpAndSettle();
+      expect(badge(), '1 item');
+      await tester.tap(_nav('Favorites'));
+      await tester.pumpAndSettle();
+      expect(badge(), '1 item');
+      await tester.tap(_nav('Library'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('search-field')),
+        'no-such-term',
+      );
+      await tester.pumpAndSettle();
+      expect(badge(), '0 items');
+    });
+
+    testWidgets('wide layouts add the section path to the brand', (
+      tester,
+    ) async {
+      final h = await _seeded();
+      tester.view.physicalSize = const Size(1000, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await h.pump(tester, _screen);
+      await tester.pumpAndSettle();
+      expect(find.text('Bookmarks'), findsOneWidget);
+      expect(find.text(' / Library'), findsOneWidget);
     });
 
     testWidgets('overflow menu offers both sort orders', (tester) async {
@@ -183,6 +238,35 @@ void main() {
             .selected,
         isTrue,
       );
+    });
+
+    testWidgets('rapid taps never trip the chip animations', (tester) async {
+      final h = await _seeded();
+      await _pump(tester, h);
+      final reddit = find.byKey(const ValueKey('filter-chip:Reddit'));
+      final all = find.byKey(const ValueKey('filter-chip:All'));
+      bool selected(Finder f) => tester.widget<FilterChip>(f).selected;
+      // Re-selecting 'All' while its check mark is still animating out
+      // (the chip animations run for 150 ms) used to assert in debug.
+      for (final gap in [10, 20, 30, 50]) {
+        for (var i = 0; i < 3; i++) {
+          await tester.tap(reddit);
+          await tester.pump(Duration(milliseconds: gap));
+          expect(selected(reddit), isTrue);
+          await tester.tap(reddit);
+          await tester.pump(Duration(milliseconds: gap));
+          expect(selected(all), isTrue);
+          await tester.tap(reddit);
+          await tester.pump(Duration(milliseconds: gap));
+          await tester.tap(all);
+          await tester.pump(Duration(milliseconds: gap));
+          expect(selected(all), isTrue);
+          expect(tester.takeException(), isNull);
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(_cardTitles(tester), hasLength(3));
     });
 
     testWidgets('All clears a source filter', (tester) async {
@@ -535,7 +619,11 @@ void main() {
         h.repo.snapshot.firstWhere((b) => b.id == 'yt').status,
         BookmarkStatus.read,
       );
-      expect(find.text('1 unread'), findsOneWidget);
+      // Read links stay in the library; Unread loses the opened one.
+      expect(find.text('3 items'), findsOneWidget);
+      await tester.tap(_nav('Unread'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 item'), findsOneWidget);
     });
 
     testWidgets('menu: favorite and archive entries act like the buttons', (
@@ -726,7 +814,7 @@ void main() {
     );
     await h.pump(tester, _screen);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Fetching article…'), findsOneWidget);
+    expect(find.text('Fetching details…'), findsOneWidget);
     expect(find.text('slow.example.com'), findsOneWidget);
   });
 }

@@ -138,10 +138,9 @@ class _TagEditorSheetState extends ConsumerState<TagEditorSheet> {
                     header: true,
                     child: Text(
                       'Tags',
-                      style: serifStyle(
+                      style: headlineStyle(
                         22,
                         height: 28,
-                        weight: FontWeight.w600,
                         color: scheme.onSurface,
                       ),
                     ),
@@ -157,11 +156,7 @@ class _TagEditorSheetState extends ConsumerState<TagEditorSheet> {
             if (_tags.isEmpty)
               Text(
                 'No tags on this link yet.',
-                style: serifStyle(
-                  14,
-                  italic: true,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: sansStyle(14, color: scheme.onSurfaceVariant),
               )
             else
               Wrap(

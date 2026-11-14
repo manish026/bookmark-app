@@ -95,7 +95,6 @@ class BookmarkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
     final date = relativeTime(now ?? DateTime.now(), bookmark.createdAt);
     final label = _pending
@@ -125,21 +124,17 @@ class BookmarkCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0F2D2420),
-              blurRadius: 4,
-              offset: Offset(0, 1),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: palette.cardShadow,
         ),
         child: Material(
-          color: scheme.surfaceContainerLowest,
+          color: palette.cardBackground,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: palette.cardBorder),
+            borderRadius: BorderRadius.circular(16),
+            side: palette.cardBorder.a == 0
+                ? BorderSide.none
+                : BorderSide(color: palette.cardBorder),
           ),
           child: InkWell(
             // The body's Semantics carries the tap and its label.
@@ -194,7 +189,6 @@ class _Body extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
     final tags = bookmark.tags;
     return Row(
@@ -212,12 +206,7 @@ class _Body extends StatelessWidget {
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: serifStyle(
-                  17,
-                  height: 22,
-                  weight: FontWeight.w600,
-                  color: scheme.onSurface,
-                ),
+                style: headlineStyle(17, height: 22, color: palette.titleText),
               ),
               if (subtitle case final subtitle?) ...[
                 const SizedBox(height: 2),
@@ -225,13 +214,12 @@ class _Body extends StatelessWidget {
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: serifStyle(
+                  style: sansStyle(
                     13,
                     height: 18,
-                    italic: true,
                     color: accentSubtitle
                         ? palette.accentText
-                        : scheme.onSurfaceVariant,
+                        : palette.subtitleText,
                   ),
                 ),
               ],
@@ -276,13 +264,13 @@ class _ChipRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
               color: style.background,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(999),
               border: Border.all(color: style.border),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(sourceIcon(source), size: 13, color: style.iconColor),
+                Icon(sourceIcon(source), size: 12, color: style.iconColor),
                 const SizedBox(width: 4),
                 Text(
                   sourceLabel(source),
@@ -310,12 +298,17 @@ class _Meta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = BookmarkPalette.of(context).subtleText;
-    final style = sansStyle(12, height: 16, color: color);
+    final palette = BookmarkPalette.of(context);
+    final style = sansStyle(
+      12,
+      height: 16,
+      weight: FontWeight.w500,
+      color: palette.metaText,
+    );
     final host = this.host;
     return Row(
       children: [
-        Icon(Icons.schedule, size: 13, color: color),
+        Icon(Icons.schedule, size: 13, color: palette.metaIcon),
         const SizedBox(width: 4),
         Text(date, style: style),
         if (host != null) ...[
@@ -346,7 +339,7 @@ class _TagChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: palette.mutedFill,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         text,
@@ -354,7 +347,7 @@ class _TagChip extends StatelessWidget {
           11,
           height: 14,
           weight: FontWeight.w500,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          color: palette.metaText,
         ),
       ),
     );
@@ -362,7 +355,7 @@ class _TagChip extends StatelessWidget {
 }
 
 /// The card while its metadata is fetched: a spinning sync tile, a
-/// 'Fetching article…' pill with a pinging dot and pulsing skeleton bars.
+/// 'Fetching details…' pill with a pinging dot and pulsing skeleton bars.
 /// Animations stop when the platform asks for reduced motion.
 class _PendingBody extends StatefulWidget {
   const _PendingBody({
@@ -406,8 +399,8 @@ class _PendingBodyState extends State<_PendingBody>
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
+    final pending = palette.pendingChip;
     final pulse = TweenSequence<double>([
       TweenSequenceItem(tween: Tween(begin: 1, end: 0.55), weight: 1),
       TweenSequenceItem(tween: Tween(begin: 0.55, end: 1), weight: 1),
@@ -430,14 +423,14 @@ class _PendingBodyState extends State<_PendingBody>
           width: 96,
           height: 96,
           decoration: BoxDecoration(
-            color: palette.mutedFill,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: palette.cardBorder),
+            color: palette.thumbnailBackground,
+            borderRadius: BorderRadius.circular(palette.thumbnailRadius),
+            border: Border.all(color: palette.thumbnailBorder),
           ),
           child: Center(
             child: RotationTransition(
               turns: _controller,
-              child: Icon(Icons.sync, size: 26, color: scheme.primary),
+              child: Icon(Icons.sync, size: 26, color: palette.accentText),
             ),
           ),
         ),
@@ -454,24 +447,25 @@ class _PendingBodyState extends State<_PendingBody>
                   vertical: 3,
                 ),
                 decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
+                  color: pending.background,
                   borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: pending.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _PingDot(animation: _controller, color: scheme.primary),
+                    _PingDot(animation: _controller, color: pending.iconColor),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        'Fetching article…',
+                        'Fetching details…',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: serifStyle(
-                          13,
-                          height: 18,
-                          italic: true,
-                          color: scheme.onPrimaryContainer,
+                        style: sansStyle(
+                          12,
+                          height: 16,
+                          weight: FontWeight.w600,
+                          color: pending.foreground,
                         ),
                       ),
                     ),
@@ -599,7 +593,6 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
     final onAction = this.onAction;
     Widget button(
@@ -615,25 +608,19 @@ class _ActionRow extends StatelessWidget {
         padding: EdgeInsets.zero,
       ),
       onPressed: onAction == null ? null : () => onAction(action),
-      icon: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: selected ? palette.mutedFill : null,
-        ),
-        child: Icon(
-          icon,
-          size: 20,
-          color: selected ? scheme.primary : palette.subtleText,
-        ),
+      icon: Icon(
+        icon,
+        size: 18,
+        color: selected ? palette.favorite : palette.subtleText,
       ),
     );
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 8, 0),
-      padding: const EdgeInsets.only(top: 4, bottom: 4),
+      margin: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+      padding: const EdgeInsets.only(top: 2, bottom: 2),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: palette.hairline)),
+        border: palette.hairline.a == 0
+            ? null
+            : Border(top: BorderSide(color: palette.hairline)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,

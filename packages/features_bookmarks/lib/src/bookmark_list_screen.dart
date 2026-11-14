@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
 import 'package:features_bookmarks/src/add_bookmark_sheet.dart';
@@ -129,7 +131,7 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
     _snack(
       Row(
         children: [
-          Icon(Icons.delete_sweep, size: 20, color: palette.snackbarAccent),
+          Icon(Icons.delete_sweep, size: 20, color: palette.snackbarIcon),
           const SizedBox(width: 10),
           const Text('Removed'),
           Flexible(
@@ -137,9 +139,8 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
               ' · $title',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: serifStyle(
+              style: sansStyle(
                 14,
-                italic: true,
                 color: palette.snackbarForeground.withValues(alpha: 0.8),
               ),
             ),
@@ -268,7 +269,7 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
                   VerticalDivider(
                     width: 1,
                     thickness: 1,
-                    color: BookmarkPalette.of(context).cardBorder,
+                    color: Theme.of(context).colorScheme.outlineVariant,
                   ),
                   Expanded(child: content),
                 ],
@@ -410,31 +411,28 @@ class _AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final palette = BookmarkPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
-        boxShadow: [
-          BoxShadow(
-            color: scheme.primary.withValues(alpha: 0.3),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        boxShadow: palette.fabShadow,
       ),
       child: FloatingActionButton.extended(
         elevation: 0,
         focusElevation: 0,
         hoverElevation: 0,
         highlightElevation: 0,
+        backgroundColor: palette.fabBackground,
+        foregroundColor: palette.fabForeground,
+        shape: const StadiumBorder(),
         onPressed: () => AddBookmarkSheet.show(context),
         icon: const Icon(Icons.add),
         label: Text(
           'Add',
-          style: serifStyle(
-            17,
-            weight: FontWeight.w600,
-            color: scheme.onPrimary,
+          style: sansStyle(
+            15,
+            weight: FontWeight.w700,
+            color: palette.fabForeground,
           ),
         ),
       ),
@@ -451,50 +449,64 @@ class _BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final palette = BookmarkPalette.of(context);
-    return DecoratedBox(
+    Color color(Set<WidgetState> s) => s.contains(WidgetState.selected)
+        ? palette.navSelected
+        : palette.navUnselected;
+    // The design's indicator is a 48x28 pill (or none), smaller than the
+    // bar's own 64x32 one, so the selected icon draws it.
+    Widget selectedIcon(IconData icon) => Container(
+      width: 48,
+      height: 28,
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: palette.cardBorder)),
+        color: palette.navIndicator,
+        borderRadius: BorderRadius.circular(999),
       ),
-      child: NavigationBarTheme(
-        data: theme.navigationBarTheme.copyWith(
-          backgroundColor: scheme.surface.withValues(alpha: 0.95),
-          indicatorColor: Colors.transparent,
-          labelTextStyle: WidgetStateProperty.resolveWith(
-            (s) => serifStyle(
-              11,
-              weight: s.contains(WidgetState.selected)
-                  ? FontWeight.w700
-                  : FontWeight.w500,
-              color: s.contains(WidgetState.selected)
-                  ? scheme.primary
-                  : palette.subtleText,
-            ),
+      child: Icon(icon),
+    );
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: palette.navBorder.a == 0
+                ? null
+                : Border(top: BorderSide(color: palette.navBorder)),
           ),
-          iconTheme: WidgetStateProperty.resolveWith(
-            (s) => IconThemeData(
-              size: 24,
-              color: s.contains(WidgetState.selected)
-                  ? scheme.primary
-                  : palette.subtleText,
-            ),
-          ),
-        ),
-        child: NavigationBar(
-          height: 64,
-          elevation: 0,
-          selectedIndex: selectedIndex,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          onDestinationSelected: (i) => onSelected(_destinations[i].section),
-          destinations: [
-            for (final d in _destinations)
-              NavigationDestination(
-                icon: Icon(d.icon),
-                selectedIcon: Icon(d.selectedIcon),
-                label: d.label,
+          child: NavigationBarTheme(
+            data: theme.navigationBarTheme.copyWith(
+              backgroundColor: palette.navBackground,
+              indicatorColor: Colors.transparent,
+              labelTextStyle: WidgetStateProperty.resolveWith(
+                (s) => sansStyle(
+                  11,
+                  weight: s.contains(WidgetState.selected)
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                  color: color(s),
+                ),
               ),
-          ],
+              iconTheme: WidgetStateProperty.resolveWith(
+                (s) => IconThemeData(size: 24, color: color(s)),
+              ),
+            ),
+            child: NavigationBar(
+              height: 64,
+              elevation: 0,
+              selectedIndex: selectedIndex,
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              onDestinationSelected: (i) =>
+                  onSelected(_destinations[i].section),
+              destinations: [
+                for (final d in _destinations)
+                  NavigationDestination(
+                    icon: Icon(d.icon),
+                    selectedIcon: selectedIcon(d.selectedIcon),
+                    label: d.label,
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -516,19 +528,19 @@ class _Rail extends StatelessWidget {
       onDestinationSelected: (i) => onSelected(_destinations[i].section),
       labelType: NavigationRailLabelType.all,
       backgroundColor: scheme.surface,
-      indicatorColor: palette.mutedFill,
+      indicatorColor: palette.navIndicator,
       groupAlignment: -0.9,
-      selectedIconTheme: IconThemeData(color: scheme.primary),
-      unselectedIconTheme: IconThemeData(color: palette.subtleText),
-      selectedLabelTextStyle: serifStyle(
+      selectedIconTheme: IconThemeData(color: palette.navSelected),
+      unselectedIconTheme: IconThemeData(color: palette.navUnselected),
+      selectedLabelTextStyle: sansStyle(
         12,
         weight: FontWeight.w700,
-        color: scheme.primary,
+        color: palette.navSelected,
       ),
-      unselectedLabelTextStyle: serifStyle(
+      unselectedLabelTextStyle: sansStyle(
         12,
         weight: FontWeight.w500,
-        color: palette.subtleText,
+        color: palette.navUnselected,
       ),
       destinations: [
         for (final d in _destinations)
@@ -553,22 +565,24 @@ class _DeleteBackground extends StatelessWidget {
       padding: const EdgeInsets.only(right: 24),
       decoration: BoxDecoration(
         color: palette.deleteTrack,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
+        border: palette.deleteTrackBorder.a == 0
+            ? null
+            : Border.all(color: palette.deleteTrackBorder),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           Text(
             'Delete',
-            style: serifStyle(
-              16,
-              italic: true,
+            style: sansStyle(
+              14,
               weight: FontWeight.w600,
               color: palette.deleteTrackForeground,
             ),
           ),
           const SizedBox(width: 8),
-          Icon(Icons.delete, color: palette.deleteTrackForeground),
+          Icon(Icons.delete, size: 26, color: palette.deleteTrackForeground),
         ],
       ),
     );
@@ -590,7 +604,6 @@ class _FirstRunGuide extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
     return Center(
       child: SingleChildScrollView(
@@ -602,14 +615,13 @@ class _FirstRunGuide extends ConsumerWidget {
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: scheme.primaryContainer,
+                color: palette.fabBackground,
                 shape: BoxShape.circle,
-                border: Border.all(color: scheme.outlineVariant),
               ),
               child: Icon(
                 Icons.bookmark_add_outlined,
                 size: 38,
-                color: scheme.onPrimaryContainer,
+                color: palette.fabForeground,
               ),
             ),
             const SizedBox(height: 20),
@@ -618,12 +630,7 @@ class _FirstRunGuide extends ConsumerWidget {
               child: Text(
                 'Save links from anywhere',
                 textAlign: TextAlign.center,
-                style: serifStyle(
-                  26,
-                  height: 32,
-                  weight: FontWeight.w600,
-                  color: scheme.onSurface,
-                ),
+                style: headlineStyle(24, height: 32, color: palette.titleText),
               ),
             ),
             const SizedBox(height: 8),
@@ -631,20 +638,18 @@ class _FirstRunGuide extends ConsumerWidget {
               'Share a link to Bookmarks from any app and it lands here, '
               'ready when you are.',
               textAlign: TextAlign.center,
-              style: serifStyle(
-                15,
-                height: 21,
-                italic: true,
-                color: scheme.onSurfaceVariant,
-              ),
+              style: sansStyle(15, height: 22, color: palette.subtitleText),
             ),
             const SizedBox(height: 28),
             Container(
               padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: palette.cardBorder),
+                color: palette.cardBackground,
+                borderRadius: BorderRadius.circular(16),
+                border: palette.cardBorder.a == 0
+                    ? null
+                    : Border.all(color: palette.cardBorder),
+                boxShadow: palette.cardShadow,
               ),
               child: const Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -684,7 +689,6 @@ class _Step extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
     return Semantics(
       label: 'Step $number: $label',
@@ -697,24 +701,22 @@ class _Step extends StatelessWidget {
             decoration: BoxDecoration(
               color: palette.mutedFill,
               shape: BoxShape.circle,
-              border: Border.all(color: palette.cardBorder),
             ),
-            child: Icon(icon, color: scheme.primary),
+            child: Icon(icon, color: palette.accentText),
           ),
           const SizedBox(height: 8),
           Text(
             '$number',
-            style: serifStyle(
-              13,
-              italic: true,
-              weight: FontWeight.w600,
-              color: scheme.primary,
+            style: sansStyle(
+              12,
+              weight: FontWeight.w700,
+              color: palette.accentText,
             ),
           ),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: sansStyle(13, height: 18, color: scheme.onSurface),
+            style: sansStyle(13, height: 18, color: palette.titleText),
           ),
         ],
       ),

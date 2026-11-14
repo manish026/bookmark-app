@@ -69,18 +69,13 @@ class _AddBookmarkSheetState extends ConsumerState<AddBookmarkSheet> {
             header: true,
             child: Text(
               'Add a link',
-              style: serifStyle(
-                22,
-                height: 28,
-                weight: FontWeight.w600,
-                color: scheme.onSurface,
-              ),
+              style: headlineStyle(22, height: 28, color: scheme.onSurface),
             ),
           ),
           const SizedBox(height: 4),
           Text(
             'Paste or type the address of a page to keep.',
-            style: serifStyle(14, italic: true, color: scheme.onSurfaceVariant),
+            style: sansStyle(14, color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: 16),
           TextField(

@@ -121,10 +121,10 @@ void main() {
     await h.addViaUi(tester, raw);
 
     // In the list before metadata: the pending card with the host and
-    // "Fetching article…".
+    // "Fetching details…".
     await waitFor(tester, find.text('e2e-guest.example.org'));
     expect(find.byKey(const ValueKey('pending-card')), findsOneWidget);
-    expect(find.text('Fetching article…'), findsOneWidget);
+    expect(find.text('Fetching details…'), findsOneWidget);
     final pending = (await h.localBookmarks()).single;
     expect(pending.url, raw);
     expect(pending.normalizedUrl, normalized);
@@ -137,7 +137,7 @@ void main() {
     await waitFor(tester, find.text(_promptTitle));
     // The card shows the site name; the description is stored, not shown.
     expect(find.text('E2E Times'), findsOneWidget);
-    expect(find.text('Fetching article…'), findsNothing);
+    expect(find.text('Fetching details…'), findsNothing);
     expect(find.text('Saved without an account'), findsNothing);
     final enriched = (await h.localBookmarks()).single;
     expect(enriched.title, 'The Guest Article');
@@ -737,7 +737,7 @@ void main() {
     await h.addAndWait(tester, stays, 'Stays In Inbox');
     final original = (await h.rest.bookmark(user.uid, id))!;
     expect(original['status'], 'unread');
-    await waitFor(tester, find.text('2 unread'));
+    await waitFor(tester, find.text('2 items'));
     await selectTab(tester, 'Archive');
     await waitFor(tester, find.text('Nothing archived yet'));
 
@@ -745,7 +745,7 @@ void main() {
     await tapInCard(tester, 'Archive Me', 'Archive');
     await waitForAbsent(tester, find.text('Archive Me'));
     expect(find.text('Stays In Inbox'), findsOneWidget);
-    await waitFor(tester, find.text('1 unread'));
+    await waitFor(tester, find.text('1 item'));
     final archived = await serverDoc(
       tester,
       user.uid,
@@ -777,7 +777,7 @@ void main() {
     await selectTab(tester, 'Unread');
     await waitFor(tester, find.text('Archive Me'));
     expect(find.text('Stays In Inbox'), findsOneWidget);
-    expect(find.text('2 unread'), findsOneWidget);
+    expect(find.text('2 items'), findsOneWidget);
   });
 
   testWidgets('o tags: the editor normalises, drops duplicates and refuses '
@@ -954,14 +954,9 @@ void main() {
     h.web.pages[web] = CannedPage(title: 'Plain Web Page');
     h.web.pages[substack] = CannedPage(title: 'Substack Essay');
     Finder chip(String label) => find.byKey(ValueKey('filter-chip:$label'));
-    // A chip's icon changes with a 150 ms switch animation; tap at a human
-    // pace, after it settled. (Re-selecting 'All' while its check mark is
-    // still fading out trips AnimatedSwitcher's duplicate-key assertion in
-    // debug builds, a framework limit of its default transition.)
-    Future<void> tapChip(String label) async {
-      await tapWhenReady(tester, chip(label));
-      await pumpFor(tester, const Duration(milliseconds: 400));
-    }
+    // Taps chips back to back: re-selecting 'All' mid-animation is safe
+    // (the chip keeps no null-to-icon avatar swap that could assert).
+    Future<void> tapChip(String label) => tapWhenReady(tester, chip(label));
 
     bool selected(String label) =>
         tester.widget<FilterChip>(chip(label)).selected;
@@ -1143,7 +1138,7 @@ void main() {
       isTrue,
     );
     expect(
-      find.descendant(of: toggle, matching: find.text('Newest first')),
+      find.descendant(of: toggle, matching: find.text('Recent')),
       findsOneWidget,
     );
     expect(newerFirst(), isTrue);
@@ -1151,7 +1146,7 @@ void main() {
     await tapWhenReady(tester, toggle);
     await waitFor(
       tester,
-      find.descendant(of: toggle, matching: find.text('Oldest first')),
+      find.descendant(of: toggle, matching: find.text('Oldest')),
     );
     await tester.pump();
     expect(newerFirst(), isFalse);
@@ -1159,7 +1154,7 @@ void main() {
     await tapWhenReady(tester, toggle);
     await waitFor(
       tester,
-      find.descendant(of: toggle, matching: find.text('Newest first')),
+      find.descendant(of: toggle, matching: find.text('Recent')),
     );
     await tester.pump();
     expect(newerFirst(), isTrue);

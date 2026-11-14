@@ -66,14 +66,18 @@ void main() {
       );
       // The design shows no description, durations or counts.
       expect(find.text('About things'), findsNothing);
-      expect(find.text('Fetching article…'), findsNothing);
+      expect(find.text('Fetching details…'), findsNothing);
       final title = tester.widget<Text>(find.text('Great post'));
       expect(title.maxLines, 2);
-      expect(title.style?.fontFamily, bookmarkSerifFamily);
+      expect(title.style?.fontFamily, bookmarkHeadlineFamily);
       expect(title.style?.fontWeight, FontWeight.w600);
+      expect(title.style?.fontSize, 17);
+      expect(title.style?.fontStyle, FontStyle.normal);
       final site = tester.widget<Text>(find.text('Example'));
       expect(site.maxLines, 1);
-      expect(site.style?.fontStyle, FontStyle.italic);
+      expect(site.style?.fontFamily, bookmarkSansFamily);
+      expect(site.style?.fontSize, 13);
+      expect(site.style?.fontStyle, FontStyle.normal);
     });
 
     testWidgets('site line falls back to the host; accent colour on request', (
@@ -213,7 +217,7 @@ void main() {
         ),
       );
       expect(find.byKey(const ValueKey('pending-card')), findsOneWidget);
-      expect(find.text('Fetching article…'), findsOneWidget);
+      expect(find.text('Fetching details…'), findsOneWidget);
       expect(find.byIcon(Icons.sync), findsOneWidget);
       expect(find.text('news.example.net'), findsOneWidget);
       expect(find.text('Not yet'), findsNothing);
@@ -251,10 +255,8 @@ void main() {
       await show(tester, makeBookmark('a', title: 'T', isFavorite: true));
       expect(find.byTooltip('Unfavorite'), findsOneWidget);
       final star = tester.widget<Icon>(find.byIcon(Icons.star));
-      expect(
-        star.color,
-        Theme.of(tester.element(find.byIcon(Icons.star))).colorScheme.primary,
-      );
+      // The palette's favourite colour (the primary role of the app theme).
+      expect(star.color, BookmarkPalette.light.favorite);
       final button = tester.widget<IconButton>(
         find.ancestor(
           of: find.byIcon(Icons.star),

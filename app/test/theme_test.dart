@@ -67,36 +67,104 @@ void main() {
           t.headlineMedium,
           t.titleLarge,
           t.cardTitle,
-          t.cardSubtitle,
           t.brand,
         ]) {
-          expect(s!.fontFamily, serifFamily);
+          expect(s!.fontFamily, headlineFamily);
         }
         for (final s in [
           t.titleMedium,
           t.bodyLarge,
           t.bodyMedium,
           t.labelLarge,
+          t.cardSubtitle,
           t.meta,
         ]) {
           expect(s!.fontFamily, sansFamily);
         }
+        expect(sansFamily, 'Inter');
+        expect(headlineFamily, 'RobotoFlex');
         expect(t.cardTitle.fontSize, 17);
+        expect(t.cardTitle.height! * 17, closeTo(22, 0.001));
         expect(t.cardTitle.fontWeight, FontWeight.w600);
-        expect(t.cardSubtitle.fontStyle, FontStyle.italic);
+        expect(t.cardSubtitle.fontSize, 13);
+        // Sans only: no italics anywhere in the design.
+        expect(t.cardSubtitle.fontStyle, FontStyle.normal);
+        expect(t.cardTitle.fontStyle, FontStyle.normal);
         expect(t.meta.fontSize, 12);
-        expect(t.brand.fontSize, 22);
+        expect(t.meta.fontWeight, FontWeight.w500);
+        expect(t.brand.fontSize, 20);
+        expect(t.brand.fontWeight, FontWeight.w600);
+      });
+
+      test('the scheme is the owner\'s indigo palette', () {
+        final light = brightness == Brightness.light;
+        expect(scheme.primary, Color(light ? 0xFF37437A : 0xFFDEE0FF));
+        expect(scheme.surface, Color(light ? 0xFFFBF8FD : 0xFF111318));
+        expect(scheme.onSurface, Color(light ? 0xFF1B1B1F : 0xFFE2E2E9));
+        expect(
+          scheme.surfaceContainerLow,
+          Color(light ? 0xFFF5F3F7 : 0xFF1A1B21),
+        );
+        expect(
+          scheme.secondaryContainer,
+          Color(light ? 0xFFDEDEF5 : 0xFF503F79),
+        );
+        expect(scheme.primaryFixed, Color(light ? 0xFFDDE1FF : 0xFFDEE0FF));
+        expect(scheme.inverseSurface, Color(light ? 0xFF303034 : 0xFFE2E2E9));
+        expect(theme.scaffoldBackgroundColor, scheme.surface);
+        if (light) {
+          // Light elements map onto scheme roles.
+          expect(palette.cardBackground, scheme.surfaceContainerLow);
+          expect(palette.cardBorder.a, 0);
+          expect(palette.hairline.a, 0);
+          expect(palette.thumbnailRadius, 16);
+          expect(palette.badge.background, scheme.secondaryContainer);
+          expect(palette.badge.foreground, scheme.onSecondaryContainer);
+          expect(palette.filterSelected.background, scheme.primary);
+          expect(palette.filterSelected.foreground, scheme.onPrimary);
+          expect(palette.favorite, scheme.primary);
+          expect(palette.fabBackground, scheme.primaryFixed);
+          expect(palette.fabForeground, scheme.onPrimaryFixed);
+          expect(palette.snackbarBackground, scheme.inverseSurface);
+          expect(palette.snackbarForeground, scheme.onInverseSurface);
+          expect(palette.snackbarAccent, scheme.inversePrimary);
+          expect(palette.deleteTrack, scheme.errorContainer);
+          expect(palette.navIndicator.a, 0);
+          expect(palette.avatarBackground, scheme.primary);
+        } else {
+          expect(palette.cardBackground, const Color(0xFF1E1F26));
+          expect(palette.cardBorder, const Color(0xFF2E303B));
+          expect(palette.thumbnailRadius, 12);
+          expect(palette.navIndicator, const Color(0x33BAC3FF));
+          expect(palette.fabBackground, const Color(0xFFBAC3FF));
+          expect(palette.fabForeground, const Color(0xFF192A6B));
+        }
       });
 
       test('component themes follow the design', () {
         expect(theme.snackBarTheme.behavior, SnackBarBehavior.floating);
         expect(theme.snackBarTheme.backgroundColor, palette.snackbarBackground);
+        expect(theme.snackBarTheme.actionTextColor, palette.snackbarAccent);
+        final snackShape = theme.snackBarTheme.shape! as RoundedRectangleBorder;
+        expect(snackShape.borderRadius, BorderRadius.circular(12));
         expect(theme.floatingActionButtonTheme.shape, isA<StadiumBorder>());
+        expect(
+          theme.floatingActionButtonTheme.backgroundColor,
+          palette.fabBackground,
+        );
         expect(theme.bottomSheetTheme.showDragHandle, isTrue);
         expect(theme.cardTheme.elevation, 0);
+        expect(theme.cardTheme.color, palette.cardBackground);
+        expect(
+          (theme.cardTheme.shape! as RoundedRectangleBorder).borderRadius,
+          BorderRadius.circular(16),
+        );
+        expect(theme.navigationBarTheme.indicatorColor, Colors.transparent);
       });
 
       test('body text pairs reach 4.5:1', () {
+        Color over(Color top, Color bottom) => Color.alphaBlend(top, bottom);
+        final card = palette.cardBackground;
         final pairs = <String, (Color, Color)>{
           'onSurface/surface': (scheme.onSurface, scheme.surface),
           'onSurfaceVariant/surface': (scheme.onSurfaceVariant, scheme.surface),
@@ -113,20 +181,46 @@ void main() {
             scheme.onTertiaryContainer,
             scheme.tertiaryContainer,
           ),
+          'onPrimaryFixed/primaryFixed': (
+            scheme.onPrimaryFixed,
+            scheme.primaryFixed,
+          ),
           'onError/error': (scheme.onError, scheme.error),
           'onErrorContainer/errorContainer': (
             scheme.onErrorContainer,
             scheme.errorContainer,
           ),
+          'onInverseSurface/inverseSurface': (
+            scheme.onInverseSurface,
+            scheme.inverseSurface,
+          ),
           'error/surface': (scheme.error, scheme.surface),
           'primary/surface': (scheme.primary, scheme.surface),
-          'onSurface/card': (scheme.onSurface, scheme.surfaceContainerLowest),
-          'accentText/surface': (palette.accentText, scheme.surface),
-          // The owner's light #86736B is 4.28:1 on the surface (fails AA for
-          // small text; it is used for icons and tertiary labels). Dark is
-          // held to 4.5:1.
-          if (brightness == Brightness.dark)
-            'subtleText/surface': (palette.subtleText, scheme.surface),
+          'title/card': (palette.titleText, card),
+          'subtitle/card': (palette.subtitleText, card),
+          'accentText/card': (palette.accentText, card),
+          'meta/card': (palette.metaText, card),
+          'brand/header': (
+            palette.brandText,
+            over(palette.headerBackground, scheme.surface),
+          ),
+          'badge fg/bg': (palette.badge.foreground, palette.badge.background),
+          'sort pill fg/bg': (
+            palette.sortPill.foreground,
+            palette.sortPill.background,
+          ),
+          'filter selected fg/bg': (
+            palette.filterSelected.foreground,
+            palette.filterSelected.background,
+          ),
+          'filter unselected fg/bg': (
+            palette.filterUnselected.foreground,
+            palette.filterUnselected.background,
+          ),
+          'pending fg/bg': (
+            palette.pendingChip.foreground,
+            palette.pendingChip.background,
+          ),
           'snackbar fg/bg': (
             palette.snackbarForeground,
             palette.snackbarBackground,
@@ -139,6 +233,15 @@ void main() {
             palette.deleteTrackForeground,
             palette.deleteTrack,
           ),
+          'fab fg/bg': (palette.fabForeground, palette.fabBackground),
+          'nav selected/bar': (
+            palette.navSelected,
+            over(palette.navBackground, scheme.surface),
+          ),
+          'nav unselected/bar': (
+            palette.navUnselected,
+            over(palette.navBackground, scheme.surface),
+          ),
           for (final s in BookmarkSource.values)
             'chip ${s.name} fg/bg': (
               palette.sourceChip(s).foreground,
@@ -149,14 +252,44 @@ void main() {
       });
 
       test('large text and UI pairs reach 3:1', () {
+        final card = palette.cardBackground;
         final pairs = <String, (Color, Color)>{
-          'subtleText/surface': (palette.subtleText, scheme.surface),
+          'subtleText (action icons)/card': (palette.subtleText, card),
+          'metaIcon/card': (palette.metaIcon, card),
+          'favorite/card': (palette.favorite, card),
           'outline/surface': (scheme.outline, scheme.surface),
-          for (final s in BookmarkSource.values)
+          'header icon/surface': (palette.headerIcon, scheme.surface),
+          'header more icon/surface': (palette.headerMoreIcon, scheme.surface),
+          'avatar icon/bg': (
+            palette.avatarForeground,
+            palette.avatarBackground,
+          ),
+          'sort pill icon/bg': (
+            palette.sortPill.iconColor,
+            palette.sortPill.background,
+          ),
+          'filter check/selected': (
+            palette.filterSelected.iconColor,
+            palette.filterSelected.background,
+          ),
+          'snackbar icon/bg': (
+            palette.snackbarIcon,
+            palette.snackbarBackground,
+          ),
+          'play icon/circle': (
+            palette.playIcon,
+            Color.alphaBlend(palette.playCircle, const Color(0xFF000000)),
+          ),
+          for (final s in BookmarkSource.values) ...{
             'chip ${s.name} icon/bg': (
               palette.sourceChip(s).iconColor,
               palette.sourceChip(s).background,
             ),
+            'filter ${s.name} icon/unselected': (
+              palette.filterIcon(s),
+              palette.filterUnselected.background,
+            ),
+          },
         };
         expect(_failing(pairs, _large), isEmpty);
       });

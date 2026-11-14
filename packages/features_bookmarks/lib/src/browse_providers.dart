@@ -157,6 +157,13 @@ final visibleBookmarksProvider = Provider<AsyncValue<List<Bookmark>>>((ref) {
   return const AsyncLoading();
 }, dependencies: [bookmarkFilterProvider, bookmarksProvider]);
 
+/// How many links the current section and filters show (the item badge);
+/// 0 while loading.
+final visibleCountProvider = Provider<int>(
+  (ref) => ref.watch(visibleBookmarksProvider).value?.length ?? 0,
+  dependencies: [visibleBookmarksProvider],
+);
+
 List<Bookmark> _loaded(Ref ref) => ref.watch(bookmarksProvider).value ?? [];
 
 /// Unread bookmarks among the loaded ones.

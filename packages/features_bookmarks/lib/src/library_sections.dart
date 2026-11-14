@@ -16,63 +16,68 @@ String sectionTitle(LibrarySection section) => switch (section) {
   LibrarySection.tags => 'Tags',
 };
 
-/// Section title, unread badge and (for lists) the sort toggle.
+/// Section title, item-count badge and (for lists) the sort toggle.
 class SectionHeaderRow extends ConsumerWidget {
   const SectionHeaderRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
     final section = ref.watch(selectedViewProvider);
-    final unread = ref.watch(unreadCountProvider);
+    final count = ref.watch(visibleCountProvider);
     final sort = ref.watch(sortOrderProvider);
-    final sortLabel = sort == SortOrder.newestFirst
-        ? 'Newest first'
-        : 'Oldest first';
+    final sortLabel = sort == SortOrder.newestFirst ? 'Recent' : 'Oldest';
+    final badge = palette.badge;
+    final pill = palette.sortPill;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
       child: Row(
         children: [
-          Flexible(
-            child: Semantics(
-              header: true,
-              child: Text(
-                sectionTitle(section),
-                key: const ValueKey('section-title'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: serifStyle(
-                  20,
-                  height: 26,
-                  weight: FontWeight.w600,
-                  color: scheme.onSurface,
+          // Title and badge take the free space, so the pill sits at the end.
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      sectionTitle(section),
+                      key: const ValueKey('section-title'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: headlineStyle(
+                        17,
+                        height: 22,
+                        color: palette.titleText,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Container(
+                  key: const ValueKey('unread-badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badge.background,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: badge.border),
+                  ),
+                  child: Text(
+                    itemCountLabel(count),
+                    style: sansStyle(
+                      11,
+                      height: 16,
+                      weight: FontWeight.w600,
+                      color: badge.foreground,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
-          Container(
-            key: const ValueKey('unread-badge'),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: scheme.primaryContainer,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: scheme.outlineVariant.withValues(alpha: 0.6),
-              ),
-            ),
-            child: Text(
-              '$unread unread',
-              style: sansStyle(
-                12,
-                height: 16,
-                weight: FontWeight.w500,
-                color: scheme.onPrimaryContainer,
-              ),
-            ),
-          ),
-          const Spacer(),
           if (section != LibrarySection.tags)
             Semantics(
               label: 'Sort order',
@@ -80,19 +85,20 @@ class SectionHeaderRow extends ConsumerWidget {
                 key: const ValueKey('sort-toggle'),
                 onPressed: ref.read(sortOrderProvider.notifier).toggle,
                 style: OutlinedButton.styleFrom(
-                  backgroundColor: palette.mutedFill,
-                  side: BorderSide(color: palette.cardBorder),
-                  minimumSize: const Size(0, 34),
+                  backgroundColor: pill.background,
+                  side: BorderSide(color: pill.border),
+                  minimumSize: const Size(0, 32),
                   tapTargetSize: MaterialTapTargetSize.padded,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
-                icon: Icon(Icons.swap_vert, size: 18, color: scheme.primary),
+                icon: Icon(Icons.swap_vert, size: 16, color: pill.iconColor),
                 label: Text(
                   sortLabel,
-                  style: serifStyle(
-                    14,
-                    italic: true,
-                    color: scheme.onSurfaceVariant,
+                  style: sansStyle(
+                    12,
+                    height: 16,
+                    weight: FontWeight.w500,
+                    color: pill.foreground,
                   ),
                 ),
               ),
@@ -103,15 +109,8 @@ class SectionHeaderRow extends ConsumerWidget {
   }
 }
 
-/// Filter-chip icon colours of the light design; dark uses the palette.
-const _lightFilterIcon = {
-  BookmarkSource.youtube: Color(0xFFBA1A1A),
-  BookmarkSource.reddit: Color(0xFF495845),
-  BookmarkSource.substack: Color(0xFF814323),
-  BookmarkSource.web: Color(0xFF61705C),
-  BookmarkSource.x: Color(0xFF211A18),
-  BookmarkSource.instagram: Color(0xFFA8325A),
-};
+/// The badge text: 'N items', or '1 item'.
+String itemCountLabel(int count) => count == 1 ? '1 item' : '$count items';
 
 /// 'All' plus one chip per source present among the non-archived links.
 class SourceFilterChips extends ConsumerWidget {
@@ -121,6 +120,7 @@ class SourceFilterChips extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(sourceFilterProvider);
     final present = ref.watch(sourcesPresentProvider);
+    final palette = BookmarkPalette.of(context);
     final sources = [
       for (final s in BookmarkSource.values)
         if (present.contains(s) || s == selected) s,
@@ -134,7 +134,7 @@ class SourceFilterChips extends ConsumerWidget {
         children: [
           _FilterChip(
             label: 'All',
-            icon: Icons.check,
+            icon: null,
             selected: selected == null,
             iconColor: null,
             onTap: () => notifier.set(null),
@@ -145,9 +145,7 @@ class SourceFilterChips extends ConsumerWidget {
               label: sourceLabel(s),
               icon: sourceIcon(s),
               selected: selected == s,
-              iconColor: Theme.of(context).brightness == Brightness.dark
-                  ? BookmarkPalette.of(context).sourceChip(s).iconColor
-                  : _lightFilterIcon[s],
+              iconColor: palette.filterIcon(s),
               onTap: () => notifier.toggle(s),
             ),
           ],
@@ -157,6 +155,12 @@ class SourceFilterChips extends ConsumerWidget {
   }
 }
 
+/// One filter chip. A source chip always has an avatar (its icon, or a
+/// check mark while selected), so the chip's avatar switcher only ever
+/// swaps one Icon for another. 'All' has no avatar at all: its check mark
+/// is the chip's own painted checkmark. Switching an avatar between null
+/// and an icon made the switcher hold two unkeyed children when 'All' was
+/// re-selected within its 150 ms fade, which asserts in debug builds.
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     required this.label,
@@ -167,41 +171,44 @@ class _FilterChip extends StatelessWidget {
   });
 
   final String label;
-  final IconData icon;
+
+  /// The source icon; null for 'All'.
+  final IconData? icon;
   final bool selected;
   final Color? iconColor;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
-    final showIcon = selected || label != 'All';
+    final style = selected ? palette.filterSelected : palette.filterUnselected;
+    final icon = this.icon;
     return FilterChip(
       key: ValueKey('filter-chip:$label'),
       selected: selected,
-      showCheckmark: false,
+      showCheckmark: icon == null,
+      checkmarkColor: palette.filterSelected.iconColor,
       onSelected: (_) => onTap(),
       materialTapTargetSize: MaterialTapTargetSize.padded,
-      backgroundColor: palette.mutedFill,
-      selectedColor: scheme.primary,
-      side: BorderSide(color: selected ? scheme.primary : palette.cardBorder),
+      backgroundColor: palette.filterUnselected.background,
+      selectedColor: palette.filterSelected.background,
+      side: BorderSide(color: style.border),
       shape: const StadiumBorder(),
       labelPadding: const EdgeInsets.only(left: 2, right: 4),
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      avatar: showIcon
-          ? Icon(
+      avatar: icon == null
+          ? null
+          : Icon(
               selected ? Icons.check : icon,
               size: 15,
-              color: selected ? scheme.onPrimary : iconColor,
-            )
-          : null,
+              color: selected ? style.iconColor : iconColor,
+            ),
       label: Text(
         label,
         style: sansStyle(
-          13,
+          12,
           weight: selected ? FontWeight.w600 : FontWeight.w500,
-          color: selected ? scheme.onPrimary : scheme.onSurfaceVariant,
+          color: style.foreground,
         ),
       ),
     );
@@ -216,25 +223,27 @@ class TagFilterRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
+    final palette = BookmarkPalette.of(context);
+    final style = palette.filterSelected;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
       child: Align(
         alignment: Alignment.centerLeft,
         child: InputChip(
           key: const ValueKey('tag-filter-chip'),
-          avatar: Icon(Icons.label, size: 16, color: scheme.onPrimaryContainer),
+          avatar: Icon(Icons.label, size: 15, color: style.iconColor),
           label: Text(
             'tag: $tag',
             style: sansStyle(
-              13,
+              12,
               weight: FontWeight.w600,
-              color: scheme.onPrimaryContainer,
+              color: style.foreground,
             ),
           ),
-          backgroundColor: scheme.primaryContainer,
-          side: BorderSide(color: scheme.outlineVariant),
-          deleteIconColor: scheme.onPrimaryContainer,
+          backgroundColor: style.background,
+          side: BorderSide(color: style.border),
+          shape: const StadiumBorder(),
+          deleteIconColor: style.foreground,
           deleteButtonTooltipMessage: 'Remove tag filter',
           onDeleted: () => ref.read(tagFilterProvider.notifier).set(null),
         ),
@@ -249,7 +258,6 @@ class TagBrowser extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
     final tags = ref.watch(tagCountsProvider);
     if (tags.isEmpty) {
@@ -270,19 +278,19 @@ class TagBrowser extends ConsumerWidget {
               key: ValueKey('tag:${t.tag}'),
               tooltip: 'Show links tagged ${t.tag}',
               onPressed: () => showTag(ref.read, t.tag),
-              backgroundColor: palette.mutedFill,
-              side: BorderSide(color: palette.cardBorder),
+              backgroundColor: palette.filterUnselected.background,
+              side: BorderSide(color: palette.filterUnselected.border),
               shape: const StadiumBorder(),
-              avatar: Icon(Icons.tag, size: 16, color: scheme.primary),
+              avatar: Icon(Icons.tag, size: 16, color: palette.accentText),
               label: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     t.tag,
-                    style: serifStyle(
-                      15,
+                    style: sansStyle(
+                      14,
                       weight: FontWeight.w600,
-                      color: scheme.onSurface,
+                      color: palette.titleText,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -292,15 +300,16 @@ class TagBrowser extends ConsumerWidget {
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: scheme.primaryContainer,
+                      color: palette.badge.background,
                       borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: palette.badge.border),
                     ),
                     child: Text(
                       '${t.count}',
                       style: sansStyle(
                         11,
                         weight: FontWeight.w600,
-                        color: scheme.onPrimaryContainer,
+                        color: palette.badge.foreground,
                       ),
                     ),
                   ),
@@ -313,7 +322,7 @@ class TagBrowser extends ConsumerWidget {
   }
 }
 
-/// Centred icon, serif heading, a short sentence and an optional action.
+/// Centred icon, heading, a short sentence and an optional action.
 class EmptyMessage extends StatelessWidget {
   const EmptyMessage({
     required this.icon,
@@ -330,7 +339,6 @@ class EmptyMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final palette = BookmarkPalette.of(context);
     final message = this.message;
     final action = this.action;
@@ -348,7 +356,7 @@ class EmptyMessage extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(color: palette.cardBorder),
               ),
-              child: Icon(icon, size: 30, color: scheme.primary),
+              child: Icon(icon, size: 30, color: palette.accentText),
             ),
             const SizedBox(height: 16),
             Semantics(
@@ -356,12 +364,7 @@ class EmptyMessage extends StatelessWidget {
               child: Text(
                 title,
                 textAlign: TextAlign.center,
-                style: serifStyle(
-                  20,
-                  height: 26,
-                  weight: FontWeight.w600,
-                  color: scheme.onSurface,
-                ),
+                style: headlineStyle(20, height: 26, color: palette.titleText),
               ),
             ),
             if (message != null) ...[
@@ -369,12 +372,7 @@ class EmptyMessage extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: serifStyle(
-                  15,
-                  height: 21,
-                  italic: true,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: sansStyle(14, height: 20, color: palette.subtitleText),
               ),
             ],
             if (action != null) ...[const SizedBox(height: 20), action],

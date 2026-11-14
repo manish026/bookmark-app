@@ -9,6 +9,7 @@ void main() {
     test('every source has a chip style in light and dark', () {
       for (final palette in [BookmarkPalette.light, BookmarkPalette.dark]) {
         for (final source in BookmarkSource.values) {
+          expect(palette.filterIcon(source).a, 1, reason: '$source filter');
           final chip = palette.sourceChip(source);
           expect(chip.background.a, 1, reason: '$source background');
           expect(chip.foreground.a, 1, reason: '$source foreground');

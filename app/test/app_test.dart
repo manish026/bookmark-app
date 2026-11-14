@@ -381,7 +381,7 @@ void main() {
       expect(find.text('From Another Device'), findsOneWidget);
       // The two untitled guest links (still fetching, host in the meta
       // line) plus the account link's site line.
-      expect(find.text('Fetching article…'), findsNWidgets(2));
+      expect(find.text('Fetching details…'), findsNWidgets(2));
       expect(find.text('example.com'), findsNWidgets(3));
       final uploads = h.repo.upserts;
       expect(uploads, 2);
