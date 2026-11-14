@@ -1,1 +1,3 @@
 Tests/Fixtures/generated/
+.build/
+.swiftpm/
