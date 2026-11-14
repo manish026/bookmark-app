@@ -1,0 +1,15 @@
+name: bookmark_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+workspace:
+  - app
+  - packages/core
+  - packages/bookmarks_domain
+  - packages/metadata
+  - packages/auth
+  - packages/bookmarks_data
+  - packages/features_bookmarks
+  - packages/features_auth

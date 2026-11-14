@@ -1,0 +1,253 @@
+# Bookmark App — Design
+
+Date: 2026-11-14
+Status: Draft for approval (not yet built)
+
+## 1. Intent and why
+
+The owner saves links in many places: YouTube Watch Later, Reddit saved, Instagram saved, Substack bookmarks, X bookmarks. Because they are scattered, saved items are forgotten, and are only rediscovered by accident, at which point they turn out to have mattered.
+
+Build one app that is a single inbox for everything worth reading later. From any app, the owner taps Share, picks this app, and the link is stored with metadata (title, thumbnail, description, source site) in a list. The list follows the owner across devices.
+
+Success means: sharing a link from any supported app takes two taps and returns you to the source app immediately, and the link shows up on every signed-in device with a recognisable title and thumbnail. On every platform, including the iOS and macOS share sheets, the bookmark reaches Firestore and appears on the owner's other signed-in devices within seconds of sharing, without the main app being opened. The only exceptions are being offline or a signed-out/expired session, where the link is kept in a local fallback inbox and synced as soon as the main app next runs (see 6.4). Metadata may arrive a little later than the bookmark itself.
+
+## 2. Goals, non-goals, anti-goals
+
+### Goals
+- Apps for Android, iOS, macOS and web from one Flutter codebase.
+- Save via the system share sheet on Android, iOS and macOS, plus an in-app Add button (paste a URL) on all platforms including web.
+- Web: read the list, open links, and add via the Add button. Web has no share-sheet entry.
+- Google sign-in required to use the app. Data syncs through Firestore, and only after login.
+- Metadata (title, image, description, site name) stored with each bookmark and shown as a list.
+- A scalable architecture with enforced layer boundaries, good code quality, tests and CI.
+- First deliverable is a working skeleton, not a feature-complete app.
+
+### Non-goals (v1)
+- Resurfacing, reminders, "read next" suggestions. The model leaves room for them (see 6.2) but nothing is built.
+- Importing existing saves from YouTube, Reddit, Instagram, Substack or X.
+- Folders, tags, search, full-text article storage, read/unread tracking beyond a single status field reserved in the model.
+- Sharing lists with other users, teams, public links.
+- Backend server code. No Cloud Functions in v1.
+- Other sign-in providers (Apple, email). Note: Apple's App Store rule requiring Sign in with Apple when other third-party sign-in exists must be checked before any iOS App Store release (see 9).
+
+### Anti-goals (a failure even if it technically works)
+- Saves that are lost or silently dropped because of a failed metadata fetch, being offline, or being signed out.
+- Any read or write of Firestore before the user has authenticated.
+- Layer leakage, such as UI importing Firestore types, that makes a later backend or cache swap require rewrites.
+- A share flow that is slow or blocks on network.
+
+## 3. Constraints
+
+- Framework: Flutter (owner's choice, after comparing with Kotlin Multiplatform; Flutter was chosen because FlutterFire is first-party on all four targets).
+- Backend: Firebase Auth (Google provider) and Cloud Firestore. No other server.
+- The Share extensions on iOS and macOS are native Swift targets with strict time and memory limits. Flutter cannot be the share UI there. They save the URL and exit.
+- Web cannot fetch arbitrary pages because of CORS. Web therefore does not fetch metadata.
+- Instagram, X and often Reddit return login walls or minimal HTML to unauthenticated fetches. Metadata for these will frequently be partial.
+- Firestore offline persistence behaves differently per platform (see 6.3).
+- Not currently a git repository. Initialise one before implementation begins.
+
+## 4. Approaches considered
+
+Framework (decided in conversation): KMP with Compose Multiplatform versus Flutter. KMP would need a third-party Firebase wrapper, has no official JVM desktop Firebase SDK, and Compose for Wasm is still beta. Flutter has first-party Firebase on all four targets and a real macOS target. **Chosen: Flutter.**
+
+Code structure:
+- **A. Feature-first, single package.** Fastest start; boundaries are convention only and erode.
+- **B. Workspace of Dart packages (pub workspaces).** Compiler-enforced boundaries; metadata fetcher is an isolated, replaceable package. Slightly more setup. **Chosen.**
+- **C. Firestore offline cache only, no abstraction.** Least code, but ties UI to Firestore and has weak web persistence. Rejected.
+
+Metadata fetching:
+- **On-device (chosen for v1).** No backend, no billing plan, instant. Limited on bot-blocking sites and absent on web.
+- **Cloud Function.** Better coverage and retries, requires the Blaze plan and a server. Deferred; the metadata package exposes an interface so it can be added later as a fallback without touching callers.
+
+Local storage:
+- **Firestore's built-in offline persistence behind a repository interface (chosen).** One less database.
+- **Drift/SQLite cache.** Deferred. The repository interface allows it to be added later.
+
+## 5. Decisions
+
+These were decided by the owner in conversation: Flutter; four platforms; Google sign-in gate; Firestore sync only after login; share sheet on Android, iOS and macOS; Add button on all platforms; web can read, open and add via the Add button; skeleton first; architecture and code quality are first-class.
+
+Decisions made by the author (owner has not individually confirmed): package workspace layout, Riverpod, go_router, freezed, sealed `Result` errors, on-device metadata, Firestore offline persistence, no resurfacing in v1, the data model in 6.2, the share-handoff design in 6.4, and the lint and CI setup.
+
+Prerequisites and accounts (owner's answer: "apart from the dev account, do the rest yourself"):
+- **Apple Developer account:** owner provides. Needed for device-testing the iOS and macOS share extensions (App Group provisioning) and for signing. Until it exists, iOS and macOS work is limited to code that builds and runs on the simulator without the share extension's App Group; the share-extension verification waits on it.
+- **Firebase project, OAuth clients, bundle IDs, App Group ID:** the builder sets these up. Creating the Firebase project and logging in to the Firebase CLI happens under the owner's Google account, so the builder asks the owner at that moment (it is an outward-facing action) instead of doing it unprompted.
+- **Bundle ID (author's call):** `dev.bookmarkinbox.app` as a placeholder for Android applicationId, iOS and macOS bundle IDs (extensions use `.ShareExtension` suffix); App Group `group.dev.bookmarkinbox.app`. Bundle IDs are hard to change after a store release, so the owner should confirm or replace this before the first release. Safe to change any time before then.
+- **Apple sync latency (owner's decision):** the owner requires bookmarks shared from iOS and macOS to appear immediately on other devices; delayed sync was rejected as bad UX. The share extensions therefore write to Firestore directly (design in 6.4). The App Group inbox remains only as an offline/failure fallback.
+
+## 6. Design
+
+### 6.1 Repository layout
+
+```
+bookmark/
+  pubspec.yaml                 # workspace root
+  analysis_options.yaml        # strict lints shared by all packages
+  .github/workflows/ci.yaml    # analyze, test, format check
+  firebase/
+    firestore.rules            # versioned and tested
+    firestore.indexes.json
+    firebase.json
+  app/                         # Flutter app: platform runners, DI wiring, routing, theme
+    lib/ android/ ios/ macos/ web/
+    ios/ShareExtension/        # Swift target
+    macos/ShareExtension/      # Swift target
+  packages/
+    core/                      # Result/Failure types, logging, clock, URL normalisation, constants
+    bookmarks_domain/          # entities, repository interfaces, use cases. Pure Dart.
+    bookmarks_data/            # Firestore implementation, DTO <-> entity mappers, pending queue
+    metadata/                  # MetadataFetcher interface + HTTP/HTML implementation
+    auth/                      # AuthRepository interface + FlutterFire Google implementation
+    features_bookmarks/        # list, add, detail UI + Riverpod providers
+    features_auth/             # sign-in screen, auth gate
+```
+
+Dependency rules (enforced by each package's `pubspec.yaml`; a violation fails to compile):
+- `bookmarks_domain` depends only on `core`. It may not import Flutter or Firebase.
+- `*_data`, `auth` and `metadata` implement interfaces defined in `*_domain` or `core`.
+- `features_*` depend on domain interfaces only, never on data packages.
+- Only `app` depends on everything and wires implementations to interfaces.
+
+### 6.2 Data model
+
+Firestore path: `users/{uid}/bookmarks/{bookmarkId}`
+
+Bookmark fields:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | document id; for dedupe this is a hash of the normalised URL (see below) |
+| `url` | string | original shared URL |
+| `normalizedUrl` | string | tracking params stripped, host lowercased, fragment removed |
+| `source` | string | enum: youtube, reddit, instagram, substack, x, web, other (derived from host) |
+| `title` | string? | from metadata |
+| `description` | string? | from metadata |
+| `imageUrl` | string? | from metadata (hotlinked, not stored) |
+| `siteName` | string? | from metadata |
+| `metadataStatus` | string | `pending`, `complete`, `partial`, `failed` |
+| `status` | string | `unread` (default). Reserved for later `read`/`archived`. |
+| `createdAt` | timestamp | server timestamp |
+| `updatedAt` | timestamp | server timestamp |
+| `savedFrom` | string | `share`, `add`, platform tag, for diagnostics |
+| `schemaVersion` | int | starts at 1 |
+
+Dedupe: document id = SHA-256 of `normalizedUrl`, so saving the same link twice updates one document instead of creating a duplicate. Saving a duplicate does not reset `createdAt`.
+
+Room for later features without migration: `status`, `schemaVersion`, and per-user documents leave space for `remindAt`, `tags`, `readAt`.
+
+Scale notes: the per-user subcollection keeps writes spread across documents with no hot spots. Reads are paged. The list query is `orderBy(createdAt, desc).limit(page)` with a cursor, which needs only the default single-field index.
+
+### 6.3 Sync and offline behaviour
+
+- The UI reads exclusively through `BookmarkRepository`, which returns a `Stream<List<Bookmark>>` and paged fetches.
+- Firestore offline persistence is enabled on Android, iOS and macOS. On web, persistence is enabled with single-tab semantics or left off; the web client is read-mostly, so this is acceptable. Add on web requires connectivity.
+- Nothing touches Firestore until `AuthRepository` reports a signed-in user. The Firestore instance is only reachable through a provider that depends on the authenticated uid.
+- Sign-out never drops unsynced saves (author's call). Pending queue entries (including App Group inbox items drained into it) are tagged with the uid that was active when they were saved. On sign-out, if the device is online the app first waits for Firestore's pending writes to flush (`waitForPendingWrites`) and drains the queue; if unsynced items remain (offline or failed), the user is warned and must confirm. Confirmed leftovers stay in the local queue tagged to their uid and are flushed the next time that same user signs in; they are never uploaded to a different account. Only after this does sign-out clear the Firestore cache (`clearPersistence` / terminate).
+- Writes are optimistic and local-first: the bookmark appears immediately with `metadataStatus: pending`, then updates when metadata arrives.
+- Conflict policy: last write wins per field. Metadata updates only fill fields that are null, so they never overwrite anything a future edit feature sets.
+
+### 6.4 Save flow and share handoff
+
+All entry points reduce to one use case: `SaveBookmark(url, savedFrom)`.
+
+1. Validate and normalise the URL (http/https only; anything else is rejected with a typed failure).
+2. If signed in: write the document immediately with `metadataStatus: pending`, then call `MetadataFetcher`, then update the document. A fetch failure sets `failed` or `partial`; the bookmark is kept in every case.
+3. If not signed in: store the URL in a local pending queue (secure local storage, not Firestore), show the sign-in screen, and flush the queue after login.
+
+Entry points:
+- **Android:** an intent filter for `ACTION_SEND` / `text/plain` on the main Flutter activity, delivering the shared text to Dart through a shared-intent plugin.
+- **iOS and macOS (immediate sync, per owner's requirement):** a native Swift Share Extension that extracts the URL and writes the bookmark straight to Firestore, then dismisses. Design (author's call on the mechanism):
+  - **Shared sign-in.** The app and extension share one Firebase Auth session through a keychain access group (the Flutter app calls `FirebaseAuth.instance.useUserAccessGroup(...)` on iOS and macOS; the extension uses the Firebase Auth Swift SDK configured with the same group). The extension never shows a login UI.
+  - **Write path.** The extension gets the current user's ID token (the SDK refreshes it) and creates the document with the Firestore REST API to `users/{uid}/bookmarks/{id}`, with `metadataStatus: pending` and `savedFrom: share`. It uses REST instead of the Firestore SDK to keep memory and startup cost low inside the extension's limits. The same security rules apply as for any client.
+  - **Same document as Dart.** The extension must produce the same normalised URL and the same document id (SHA-256 of the normalised URL) as the Dart code, or dedupe breaks. URL normalisation therefore has a shared fixture file of input/expected-output pairs, checked into the repo and run by both the Dart tests and the Swift extension's tests.
+  - **Metadata.** The extension makes no metadata attempt in v1; it saves the bookmark first so the user sees it immediately on other devices. Any native client that has the app open sees the `pending` document arrive through its live stream and enriches it (see 6.5), so title and thumbnail typically appear within moments when any other device is running the app.
+  - **Failure fallback.** If the extension is offline, has no valid session, or the write fails, it saves the URL to the App Group container (tagged with the uid if known) and shows a brief "saved, will sync" confirmation. The main app drains that inbox on launch and foreground into the normal pending queue (6.3, 6.4 step 3). Saves are never dropped.
+  - **Signed-out case.** If there is no session, the extension saves to the inbox and tells the user to open the app to sign in.
+  - macOS uses the same design with its own extension target, App Group and keychain access group entitlements.
+- **Add button (all platforms):** paste/enter a URL, calls `SaveBookmark`. A clipboard-URL suggestion is a nice-to-have, not v1.
+- **Web:** Add button only. Metadata is not fetched on web; web saves go in with `metadataStatus: pending` and are enriched by whichever native client next opens them (see 6.5).
+
+### 6.5 Metadata
+
+`MetadataFetcher.fetch(Uri) -> Result<Metadata, MetadataFailure>`
+
+Implementation order per URL:
+1. Known oEmbed or JSON endpoints where they are public and stable (YouTube oEmbed; Reddit `.json`). Kept in a small per-host strategy table so each can be added or removed independently.
+2. Generic: GET with a browser-like User-Agent, a short timeout and a response size cap, then parse `og:*`, `twitter:*` and `<title>` tags from the head only.
+3. Fallback: title is the host, and the status is `partial`.
+
+Rules: strict timeouts, byte limit, redirect limit, https preferred, and block private and loopback address ranges so a shared link cannot make the device probe the local network.
+
+Enrichment: on app start and on list load, native clients find bookmarks with `metadataStatus` of `pending` (web-added or interrupted) and retry, a few at a time, with a retry cap recorded to avoid loops on permanently blocked sites.
+
+Images are hotlinked and cached with `cached_network_image`. They are not copied into storage in v1.
+
+Known limitation: Instagram and X will often yield only partial metadata. That is accepted for v1. The `MetadataFetcher` interface is where a Cloud Function fallback would be added.
+
+### 6.6 Auth
+
+- `AuthRepository`: `Stream<AuthState>`, `signInWithGoogle()`, `signOut()`. Implemented with `firebase_auth` and `google_sign_in`.
+- An auth gate at the router root shows the sign-in screen or the app. No protected route is reachable while signed out.
+- Platform setup (OAuth client IDs, iOS URL scheme, macOS keychain entitlement, Android SHA fingerprints) is part of the skeleton and documented in a setup README.
+
+### 6.7 Security rules
+
+```
+match /users/{uid}/bookmarks/{id} {
+  allow read, write: if request.auth != null && request.auth.uid == uid;
+  // writes additionally validate: url is string <= 2048 chars, schemaVersion is int,
+  // status/metadataStatus in allowed sets, no unknown large fields
+}
+```
+
+Everything else is denied. Rules are in `firebase/firestore.rules` and covered by emulator-based tests run in CI.
+
+### 6.8 State, errors, UI structure
+
+- Riverpod for DI and state; each feature exposes providers backed by domain interfaces.
+- go_router with the auth redirect.
+- freezed for immutable entities and DTOs.
+- Errors are values: use cases return `Result<T, Failure>` with sealed failure types (`InvalidUrl`, `Offline`, `Unauthenticated`, `Permission`, `Unknown`). UI maps failures to messages in one place. No raw exceptions cross a package boundary.
+- UI: a single list screen (card = thumbnail, title, site and source chip, saved date), tap opens the URL externally, swipe or long-press deletes with undo, an Add floating action button, a sign-in screen, and empty, loading and error states. Material 3, light and dark. Adaptive layout (list on narrow, centred max-width column on wide).
+
+### 6.9 Quality bar
+
+- Lints: `very_good_analysis`-level rules, strict-casts, strict-inference, strict-raw-types, shared across packages.
+- Tests: unit tests for URL normalisation, use cases, mappers, the metadata parser (fixture HTML for each target site), and the pending queue. Repository tests against the Firestore emulator. Widget tests for the list, add and sign-in states. No placeholder or skipped tests.
+- CI (GitHub Actions): `dart format --set-exit-if-changed`, `flutter analyze`, `flutter test` across packages, and Firestore rules tests. Platform build checks for Android and web on every PR; iOS and macOS builds on macOS runners.
+- Docs: a short architecture README in the repo, plus a setup guide for Firebase and each platform.
+
+## 7. Skeleton scope (first deliverable)
+
+In scope:
+- Workspace and all packages above, compiling, with lints and CI.
+- Firebase wired for all four targets, with Google sign-in working end to end.
+- Auth gate and sign-in screen.
+- Bookmark list backed by Firestore (live stream, paging, delete), with the Add button and `SaveBookmark` end to end, including dedupe.
+- Metadata package with the generic Open Graph strategy and the YouTube oEmbed strategy; Reddit and others can follow.
+- Share entry on Android (delivers a URL into `SaveBookmark`), and on iOS and macOS (extension writes the bookmark directly to Firestore with inbox fallback, shared-session auth, and the shared URL-normalisation fixture tests). This is built first, because it is the riskiest piece. The iOS and macOS parts can only be fully verified once the Apple Developer account exists.
+- Firestore rules and emulator tests.
+- Tests for domain, metadata parsing and mappers.
+
+Out of scope for the skeleton: polish and branding, store listings, push notifications, resurfacing, search.
+
+Build order (riskiest first): share paths on Android, iOS and macOS; then auth; then Firestore repository; then metadata; then UI polish and CI.
+
+## 8. Left to the builder
+
+- Exact package choices for the shared-intent plugin on Android and the App Group bridge, subject to the constraints in 6.4.
+- Visual details of the list card and empty states.
+- Exact retry and backoff numbers for metadata enrichment.
+- Precise lint set and CI runner configuration.
+- Whether macOS is distributed through the App Store or directly (affects sandbox entitlements only).
+- Exact paging size.
+
+## 9. Open risks and questions
+
+- **Sign in with Apple:** if the iOS app ships to the App Store with Google sign-in, Apple's review guidelines may require offering Sign in with Apple. Not a skeleton blocker; must be decided before release.
+- **Metadata coverage** on Instagram and X will be poor on-device. Mitigation is the deferred Cloud Function fallback.
+- **iOS/macOS share extension plus Flutter** is the integration most likely to cost time, hence the build order. With direct Firestore writes it is also the most complex piece: keychain access-group sharing of the Auth session between Flutter app and extension, extension memory limits (roughly 120 MB on iOS), and token refresh inside a short-lived process. All of this needs a real device and a paid Apple Developer account to verify.
+- **Duplicated logic in Swift:** URL normalisation and id hashing exist in both Dart and Swift. The shared fixture file (6.4) is what keeps them from drifting; it is a required test, not optional.
+- **Fallback if the SDK-based Auth in the extension proves too heavy or unreliable:** store a refresh token in the shared keychain group and exchange it through the Secure Token REST endpoint. Builder may switch to this if needed without changing anything else in the design.
+- **Web persistence:** Firestore web offline support is limited; accepted given web's read-mostly role.
+- **Not a git repository:** initialise before implementation.

@@ -1,0 +1,12 @@
+.dart_tool/
+build/
+.flutter-plugins*
+*.iml
+.idea/
+.DS_Store
+.omc/
+pubspec.lock
+**/Pods/
+**/ephemeral/
+firebase/.firebase/
+*.log
