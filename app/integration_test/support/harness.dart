@@ -7,6 +7,8 @@ import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:core/core.dart';
 import 'package:features_auth/features_auth.dart' show SignInSheet;
+import 'package:features_bookmarks/features_bookmarks.dart'
+    show AddBookmarkSheet, BookmarkCard, TagEditorSheet;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -249,6 +251,28 @@ class Harness {
     await tapWhenReady(tester, find.text('Save'));
   }
 
+  /// Saves [url] through the Add sheet, waits for its card titled [title]
+  /// and for the sheet to close.
+  Future<void> addAndWait(WidgetTester tester, String url, String title) async {
+    await addViaUi(tester, url);
+    await waitFor(tester, find.text(title));
+    await waitForAddSheetClosed(tester);
+  }
+
+  /// Edits the tags of the card titled [title] through its menu and the tag
+  /// editor: adds each of [add] with the sheet's Add button, then Done.
+  Future<void> editTags(
+    WidgetTester tester,
+    String title,
+    List<String> add,
+  ) async {
+    await openTagEditor(tester, title);
+    for (final tag in add) {
+      await addTagInEditor(tester, tag);
+    }
+    await tapTagEditorDone(tester);
+  }
+
   /// Tears down the app and test seams.
   Future<void> dispose(WidgetTester tester) async {
     // Unmount the app first so nothing listens while auth goes away.
@@ -259,6 +283,132 @@ class Harness {
     rest.close();
   }
 }
+
+/// Waits until the Add sheet is gone (closed after a successful save).
+Future<void> waitForAddSheetClosed(WidgetTester tester) =>
+    waitForAbsent(tester, find.byType(AddBookmarkSheet));
+
+/// The card showing [title].
+Finder cardOf(String title) =>
+    find.ancestor(of: find.text(title), matching: find.byType(BookmarkCard));
+
+/// The widget with [tooltip] inside the card showing [title].
+Finder inCard(String title, String tooltip) =>
+    find.descendant(of: cardOf(title), matching: find.byTooltip(tooltip));
+
+/// Scrolls the card showing [title] to the top of the list, then taps its
+/// button with [tooltip].
+Future<void> tapInCard(
+  WidgetTester tester,
+  String title,
+  String tooltip,
+) async {
+  await waitFor(tester, cardOf(title));
+  await tester.ensureVisible(cardOf(title));
+  await tester.pump();
+  await tapWhenReady(tester, inCard(title, tooltip));
+}
+
+/// Selects the bottom navigation destination labelled [label] and waits
+/// for its section header.
+Future<void> selectTab(WidgetTester tester, String label) async {
+  await tapWhenReady(
+    tester,
+    find.descendant(of: find.byType(NavigationBar), matching: find.text(label)),
+  );
+  await waitFor(tester, sectionTitle(label == 'Library' ? 'Inbox' : label));
+}
+
+/// The section header's title reading [text].
+Finder sectionTitle(String text) => find.byWidgetPredicate(
+  (w) =>
+      w.key == const ValueKey('section-title') && w is Text && w.data == text,
+);
+
+/// Opens the tag editor of the card showing [title] from its menu.
+Future<void> openTagEditor(WidgetTester tester, String title) async {
+  await tapInCard(tester, title, 'Link options');
+  await tapWhenReady(tester, find.text('Edit tags'));
+  await waitFor(tester, find.byKey(const ValueKey('tag-field')).hitTestable());
+}
+
+/// Types [raw] into the open tag editor's field and taps its Add button.
+Future<void> addTagInEditor(WidgetTester tester, String raw) async {
+  await tester.enterText(find.byKey(const ValueKey('tag-field')), raw);
+  await tester.pump();
+  await tapWhenReady(
+    tester,
+    find.descendant(
+      of: find.byType(TagEditorSheet),
+      matching: find.widgetWithText(OutlinedButton, 'Add'),
+    ),
+  );
+}
+
+/// Taps Done in the open tag editor and waits for it to close.
+Future<void> tapTagEditorDone(WidgetTester tester) async {
+  final done = find.descendant(
+    of: find.byType(TagEditorSheet),
+    matching: find.widgetWithText(FilledButton, 'Done'),
+  );
+  await tester.ensureVisible(done);
+  await tester.pump();
+  await tapWhenReady(tester, done);
+  await waitForAbsent(tester, find.byType(TagEditorSheet));
+}
+
+/// Titles of every card in the list (a card being fetched counts by its
+/// url), found by stepping through the whole list: the list builds cards
+/// lazily, so one below the screen is not in the tree until scrolled to.
+/// Leaves the list scrolled to the top.
+Future<Set<String>> listedTitles(WidgetTester tester) async {
+  final scrollable = find.descendant(
+    of: find.byType(CustomScrollView),
+    matching: find.byType(Scrollable),
+  );
+  await waitFor(tester, scrollable);
+  final position = tester.state<ScrollableState>(scrollable.first).position;
+  final titles = <String>{};
+  void collect() {
+    for (final card in tester.widgetList<BookmarkCard>(
+      find.byType(BookmarkCard),
+    )) {
+      titles.add(card.bookmark.title ?? card.bookmark.url);
+    }
+  }
+
+  position.jumpTo(0);
+  await tester.pump();
+  collect();
+  while (position.pixels < position.maxScrollExtent) {
+    position.jumpTo(
+      (position.pixels + 200).clamp(0, position.maxScrollExtent).toDouble(),
+    );
+    await tester.pump();
+    collect();
+  }
+  position.jumpTo(0);
+  await tester.pump();
+  return titles;
+}
+
+/// Waits until the list holds exactly the cards titled [titles].
+Future<void> waitForListed(WidgetTester tester, Set<String> titles) async {
+  final deadline = DateTime.now().add(defaultWait);
+  var last = <String>{};
+  while (true) {
+    last = await listedTitles(tester);
+    if (last.length == titles.length && last.containsAll(titles)) return;
+    if (DateTime.now().isAfter(deadline)) {
+      fail('The list shows $last, expected $titles');
+    }
+    await pumpFor(tester, const Duration(milliseconds: 200));
+  }
+}
+
+/// Vertical position of the card showing [title].
+double cardTop(WidgetTester tester, String title) =>
+    tester.getTopLeft(cardOf(title)).dy;
 
 /// Default patience for anything that crosses the emulator.
 const defaultWait = Duration(seconds: 30);

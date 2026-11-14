@@ -175,7 +175,7 @@ class EmulatorRest {
   );
 
   /// Decodes a Firestore REST `fields` map into Dart values. Timestamps stay
-  /// RFC 3339 strings; integers become [int].
+  /// RFC 3339 strings; integers become [int]; arrays become [List].
   static Map<String, Object?> decodeFields(Map<String, Object?> fields) => {
     for (final MapEntry(:key, :value) in fields.entries)
       key: _decodeValue(value! as Map<String, Object?>),
@@ -192,6 +192,10 @@ class EmulatorRest {
     if (v.containsKey('booleanValue')) return v['booleanValue'];
     if (v.containsKey('doubleValue')) return v['doubleValue'];
     if (v.containsKey('nullValue')) return null;
+    if (v['arrayValue'] case final Map<String, Object?> array) {
+      final values = (array['values'] as List<Object?>?) ?? const [];
+      return [for (final e in values) _decodeValue(e! as Map<String, Object?>)];
+    }
     return v;
   }
 
