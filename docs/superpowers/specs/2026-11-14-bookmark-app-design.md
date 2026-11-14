@@ -17,7 +17,7 @@ Success means: sharing a link from any supported app takes two taps and returns 
 - Apps for Android, iOS, macOS and web from one Flutter codebase.
 - Save via the system share sheet on Android, iOS and macOS, plus an in-app Add button (paste a URL) on all platforms including web.
 - Web: read the list, open links, and add via the Add button. Web has no share-sheet entry.
-- Google sign-in required to use the app. Data syncs through Firestore, and only after login.
+- **Value first, sign-in optional (owner decision, supersedes the original "sign-in gate").** The app is fully usable without an account: the owner saves and reads links in guest mode (stored on the device) and reaches the "aha" moment (a shared link appearing as a rich card) before ever seeing a sign-in screen. Google sign-in is offered afterwards as the way to sync across devices and not lose links. Firestore is only ever touched after login, and signing in uploads the guest bookmarks to the account (see 6.10).
 - Metadata (title, image, description, site name) stored with each bookmark and shown as a list.
 - A scalable architecture with enforced layer boundaries, good code quality, tests and CI.
 - First deliverable is a working skeleton, not a feature-complete app.
@@ -66,6 +66,8 @@ Local storage:
 ## 5. Decisions
 
 These were decided by the owner in conversation: Flutter; four platforms; Google sign-in gate; Firestore sync only after login; share sheet on Android, iOS and macOS; Add button on all platforms; web can read, open and add via the Add button; skeleton first; architecture and code quality are first-class.
+
+Later owner decision (same day): the app must follow a UX/growth flow that delivers the aha moment first and asks for sign-in afterwards, and sign-in must be optional. Details and the author's calls are in 6.10.
 
 Decisions made by the author (owner has not individually confirmed): package workspace layout, Riverpod, go_router, freezed, sealed `Result` errors, on-device metadata, Firestore offline persistence, no resurfacing in v1, the data model in 6.2, the share-handoff design in 6.4, and the lint and CI setup.
 
@@ -152,7 +154,7 @@ All entry points reduce to one use case: `SaveBookmark(url, savedFrom)`.
 
 1. Validate and normalise the URL (http/https only; anything else is rejected with a typed failure).
 2. If signed in: write the document immediately with `metadataStatus: pending`, then call `MetadataFetcher`, then update the document. A fetch failure sets `failed` or `partial`; the bookmark is kept in every case.
-3. If not signed in: store the URL in a local pending queue (secure local storage, not Firestore), show the sign-in screen, and flush the queue after login.
+3. If not signed in (guest mode): save the bookmark into the local guest store (6.10) exactly like a signed-in save, minus Firestore. The pending queue is only for URLs that could not be saved yet (for example App Group inbox items drained while a session switch is in progress) and for uid-tagged leftovers (6.3).
 
 Entry points:
 - **Android:** an intent filter for `ACTION_SEND` / `text/plain` on the main Flutter activity, delivering the shared text to Dart through a shared-intent plugin.
@@ -187,7 +189,7 @@ Known limitation: Instagram and X will often yield only partial metadata. That i
 ### 6.6 Auth
 
 - `AuthRepository`: `Stream<AuthState>`, `signInWithGoogle()`, `signOut()`. Implemented with `firebase_auth` and `google_sign_in`.
-- An auth gate at the router root shows the sign-in screen or the app. No protected route is reachable while signed out.
+- There is no auth gate at launch. The app opens straight into the bookmark list in guest mode; sign-in is a sheet/screen reached from the soft prompt or the menu (see 6.10). Firestore-backed screens and providers exist only inside a signed-in session scope.
 - Platform setup (OAuth client IDs, iOS URL scheme, macOS keychain entitlement, Android SHA fingerprints) is part of the skeleton and documented in a setup README.
 
 ### 6.7 Security rules
@@ -216,6 +218,38 @@ Everything else is denied. Rules are in `firebase/firestore.rules` and covered b
 - Tests: unit tests for URL normalisation, use cases, mappers, the metadata parser (fixture HTML for each target site), and the pending queue. Repository tests against the Firestore emulator. Widget tests for the list, add and sign-in states. No placeholder or skipped tests.
 - CI (GitHub Actions): `dart format --set-exit-if-changed`, `flutter analyze`, `flutter test` across packages, and Firestore rules tests. Platform build checks for Android and web on every PR; iOS and macOS builds on macOS runners.
 - Docs: a short architecture README in the repo, plus a setup guide for Firebase and each platform.
+
+### 6.10 Guest mode, aha moment and sign-in prompting (owner decision; author's calls inside)
+
+Principle: nothing is gated before the first successful save. Sign-in is a benefit offered after the owner has seen value, never a wall.
+
+**First-run flow**
+1. Launch opens the bookmark list directly (no splash gate, no sign-in screen). Empty state teaches the one gesture that matters: a three-step visual (open any app, tap Share, pick Bookmarks) plus a prominent "Paste a link" action, so the owner can reach the aha moment even without leaving the app.
+2. The first save (share sheet or paste) appears immediately as a card, then fills in title, image and source. That is the aha moment. The save never waits on the network or an account.
+3. Right after the first card has rendered with its metadata, a one-time, dismissible soft prompt appears ("Keep your links safe and on all your devices - Continue with Google" / "Not now"). It is a bottom sheet on mobile and an inline banner on wide layouts, never a blocking dialog.
+4. "Not now" is respected. The prompt is re-offered at most 3 times, only after the 3rd, 10th and 25th save and not more than once per 7 days (persisted locally). A permanent "Sync across devices" entry stays in the overflow menu and a subtle banner can be dismissed for good.
+5. Signing in is always optional. A guest can use the app indefinitely on one device.
+
+**Guest storage (author's call)**
+- A `LocalBookmarkRepository` implements the same `BookmarkRepository` interface, backed by `shared_preferences` as a single JSON document per store (works on every platform including web, no code generation). This is acceptable because guest data is small and short-lived; a SQLite/Drift implementation can replace it later behind the same interface if guests accumulate large lists.
+- Document ids, normalisation, dedupe, metadata enrichment and undo behave identically to the Firestore repository. The enrichment runner and every feature screen work unchanged on top of whichever repository the current scope provides.
+- On iOS and macOS, the share extension has no signed-in session in guest mode, so it takes the existing fallback path: it saves the URL to the App Group inbox and shows "Saved". The main app drains the inbox into the local store on launch and on foreground. Immediate cross-device sync only applies once the owner has signed in (per the earlier requirement). In guest mode there is nothing to sync to.
+- Web: guest mode stores in the browser's local storage, so the Add button works without an account. Web keeps no share entry.
+
+**Sign-in transition (guest -> account)**
+- On the first sign-in on a device, all guest bookmarks are uploaded to `users/{uid}/bookmarks` with `upsert` (same deterministic ids, so an item already in the account is not duplicated and keeps its original `createdAt`). Only after Firestore confirms the writes (`waitForPendingWrites`) is the local guest store cleared. If the upload fails or is interrupted, the guest data stays and the upload retries on next launch. Nothing is ever deleted before it is confirmed uploaded.
+- The pending-share queue rules from 6.3 are unchanged: uid-tagged entries only flush into their own account; untagged entries flush into whichever account signs in.
+- If the account already has bookmarks from another device, the owner sees the merged list.
+
+**Sign-out (account -> guest)**
+- Sign-out still runs the safe flow in 6.3 (flush, warn about unsynced items). Afterwards the app returns to guest mode with an empty local store; it does not copy synced bookmarks to the device. The sign-out confirmation says so ("Your synced links stay in your account. Sign in again to see them").
+
+**What stays true**
+- Firestore is never read or written, and no Firebase Auth state is required, until the owner chooses to sign in. The per-uid session scope from 6.3 only exists while signed in.
+- Security rules and the data model are unchanged.
+
+**Out of scope for this change**
+- Analytics/experiment plumbing. The prompt policy lives behind a small `SignInPromptPolicy` class (inputs: save count, last prompt time, prompts shown, dismissed-forever flag) so it can be instrumented and tuned later without UI changes.
 
 ## 7. Skeleton scope (first deliverable)
 

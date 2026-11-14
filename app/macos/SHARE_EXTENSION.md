@@ -29,7 +29,8 @@ before the Apple account exists, `CODE_SIGN_ENTITLEMENTS` is set to
   to edit anything else.
 
 Until a team is selected, the macOS extension cannot reach the App Group or
-the shared keychain. Shares therefore report "Couldn't save this link". Firebase
+the shared keychain. Shares therefore report "Couldn't save this link"
+(the inbox is unreachable, so even a guest save fails). Firebase
 Auth persistence on macOS also needs the keychain entitlement, so sign-in on
 macOS needs the team too.
 
@@ -63,3 +64,7 @@ app embeds `Contents/PlugIns/ShareExtension.appex`) and
 3. In Safari, use Share, then Bookmark Inbox. Expected: "Saved ✓". With Wi-Fi
    off, expected: "Saved, will sync"; the app imports the link on next launch
    through `drain`.
+4. Guest mode (not signed in): the share shows "Saved ✓", exactly like a synced
+   save, and never mentions signing in. The link goes to the inbox without a
+   `uid` and the app imports it into the guest store on launch or foreground.
+   Outcome table: see `../ios/SHARE_EXTENSION.md`, "Guest mode behaviour".

@@ -20,7 +20,9 @@ void main() {
     final options = AppFirebaseOptions.forPlatform(TargetPlatform.android);
 
     expect(options.projectId, 'demo-bookmark');
-    expect(options.apiKey, 'demo-api-key');
+    expect(options.apiKey, 'AIzaSyDemoKeyDemoKeyDemoKeyDemoKey00000');
+    expect(options.apiKey, hasLength(39), reason: 'iOS SDK key format');
+    expect(options.apiKey, startsWith('AIza'));
     expect(options.appId, contains(':android:'));
     expect(
       AppFirebaseOptions.forPlatform(TargetPlatform.iOS).appId,

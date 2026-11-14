@@ -5,22 +5,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 class AddBookmarkSheet extends ConsumerStatefulWidget {
-  const AddBookmarkSheet({super.key});
+  const AddBookmarkSheet({this.initialText, super.key});
 
-  static Future<void> show(BuildContext context) => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    constraints: const BoxConstraints(maxWidth: 720),
-    builder: (_) => const AddBookmarkSheet(),
-  );
+  /// Pre-fills the link field (e.g. a URL found on the clipboard).
+  final String? initialText;
+
+  static Future<void> show(BuildContext context, {String? initialText}) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        constraints: const BoxConstraints(maxWidth: 720),
+        builder: (_) => AddBookmarkSheet(initialText: initialText),
+      );
 
   @override
   ConsumerState<AddBookmarkSheet> createState() => _AddBookmarkSheetState();
 }
 
 class _AddBookmarkSheetState extends ConsumerState<AddBookmarkSheet> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initialText);
 
   @override
   void dispose() {

@@ -5,7 +5,7 @@ public struct InboxEntry: Codable, Equatable, Sendable {
     public let url: String
     /// Milliseconds since the Unix epoch.
     public let queuedAt: Int64
-    /// Signed-in uid at save time, when known.
+    /// Signed-in uid at save time; nil for guest saves (no session).
     public let uid: String?
 
     public init(url: String, queuedAt: Int64, uid: String?) {
@@ -15,7 +15,7 @@ public struct InboxEntry: Codable, Equatable, Sendable {
     }
 
     /// Shape returned over MethodChannel `dev.bookmarkinbox.app/inbox` `drain`:
-    /// `{url, queuedAt, uid?}` (uid omitted when unknown).
+    /// `{url, queuedAt, uid?}` (uid omitted for guest saves).
     public var channelMap: [String: Any] {
         var map: [String: Any] = ["url": url, "queuedAt": queuedAt]
         if let uid { map["uid"] = uid }

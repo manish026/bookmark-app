@@ -21,21 +21,35 @@ public protocol TokenProvider: Sendable {
     func session() async throws -> AuthSession?
 }
 
-public enum QueueReason: Equatable, Sendable {
-    case notSignedIn
-    case authFailed
+/// Why a save went to the App Group inbox instead of Firestore.
+public enum SavedLocallyReason: Equatable, Sendable {
+    /// No signed-in session (guest mode, or Firebase not configured). The
+    /// normal guest path: the app drains the inbox into the guest store.
+    case guest
+    /// A session existed but the token or the write could not reach the network.
+    case offline
+    /// A session existed but Firestore rejected the write (HTTP error).
     case writeFailed
 }
 
 public enum ShareSaveResult: Equatable, Sendable {
     /// Written to Firestore (or already there).
     case saved
-    /// Stored in the App Group inbox; the app syncs it on next launch.
-    case queuedForLater(QueueReason)
+    /// Stored in the App Group inbox; the app imports it on next launch.
+    case savedLocally(SavedLocallyReason)
     /// No http(s) URL could be normalised.
     case invalid
     /// Neither Firestore nor the inbox accepted the save.
     case failed
+
+    /// True when the user should see the plain "Saved" confirmation: a synced
+    /// save, or a guest save (which is a normal success, not a fallback).
+    public var isSilentSuccess: Bool {
+        switch self {
+        case .saved, .savedLocally(.guest): return true
+        default: return false
+        }
+    }
 }
 
 /// Orchestrates one share: normalise, write to Firestore, else queue.
@@ -68,16 +82,19 @@ public struct ShareSaveCoordinator: Sendable {
         let url = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard let client else {
-            return enqueue(url: url, uid: tokenProvider.currentUid(), reason: .notSignedIn)
+            return enqueue(url: url, uid: tokenProvider.currentUid(), reason: .guest)
         }
         let session: AuthSession?
         do {
             session = try await withTimeout(tokenTimeout) { try await tokenProvider.session() }
         } catch {
-            return enqueue(url: url, uid: tokenProvider.currentUid(), reason: .authFailed)
+            // No stored user (e.g. "no current user") is guest mode; a stored
+            // user whose token could not be fetched is a network problem.
+            let uid = tokenProvider.currentUid()
+            return enqueue(url: url, uid: uid, reason: uid == nil ? .guest : .offline)
         }
         guard let session else {
-            return enqueue(url: url, uid: nil, reason: .notSignedIn)
+            return enqueue(url: url, uid: nil, reason: .guest)
         }
 
         let bookmark = NewSharedBookmark(
@@ -90,16 +107,17 @@ public struct ShareSaveCoordinator: Sendable {
             _ = try await client.createIfAbsent(uid: session.uid, idToken: session.idToken, bookmark: bookmark)
             return .saved
         } catch {
-            return enqueue(url: url, uid: session.uid, reason: .writeFailed)
+            let reason: SavedLocallyReason = error is FirestoreRestError ? .writeFailed : .offline
+            return enqueue(url: url, uid: session.uid, reason: reason)
         }
     }
 
-    private func enqueue(url: String, uid: String?, reason: QueueReason) -> ShareSaveResult {
+    private func enqueue(url: String, uid: String?, reason: SavedLocallyReason) -> ShareSaveResult {
         guard let inbox else { return .failed }
         let entry = InboxEntry(url: url, queuedAt: Int64(now().timeIntervalSince1970 * 1000), uid: uid)
         do {
             try inbox.enqueue(entry)
-            return .queuedForLater(reason)
+            return .savedLocally(reason)
         } catch {
             return .failed
         }

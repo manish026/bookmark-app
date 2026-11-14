@@ -58,7 +58,7 @@ final class ShareViewController: UIViewController {
         spinner.stopAnimating()
         spinner.isHidden = true
         label.text = ShareEnvironment.message(for: result)
-        try? await Task.sleep(nanoseconds: result == .saved ? 700_000_000 : 1_600_000_000)
+        try? await Task.sleep(nanoseconds: result.isSilentSuccess ? 700_000_000 : 1_600_000_000)
         extensionContext?.completeRequest(returningItems: nil)
     }
 }

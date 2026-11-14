@@ -86,8 +86,9 @@ enum ShareEnvironment {
     static func message(for result: ShareSaveResult) -> String {
         switch result {
         case .saved: return "Saved ✓"
-        case .queuedForLater(.notSignedIn): return "Saved, will sync. Open Bookmark Inbox to sign in."
-        case .queuedForLater: return "Saved, will sync"
+        // Guest mode: identical to a synced save. Never mention signing in.
+        case .savedLocally(.guest): return "Saved ✓"
+        case .savedLocally(.offline), .savedLocally(.writeFailed): return "Saved, will sync"
         case .invalid: return "No web link found to save"
         case .failed: return "Couldn't save this link"
         }
@@ -108,7 +109,7 @@ struct FirebaseTokenProvider: TokenProvider, @unchecked Sendable {
     }
 }
 
-/// Used when Firebase or the shared keychain is unavailable: every save queues.
+/// Used when Firebase or the shared keychain is unavailable: every save goes to the inbox as a guest save.
 struct SignedOutTokenProvider: TokenProvider {
     func currentUid() -> String? { nil }
     func session() async throws -> AuthSession? { nil }

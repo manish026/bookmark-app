@@ -105,6 +105,8 @@ class Harness {
     bookmarkRepositoryFactory: (uid) =>
         FirestoreBookmarkRepository(FirebaseFirestore.instance, uid),
     shareIntake: () => shares,
+    clearLocalCache: () =>
+        FirestoreBootstrap.clearLocalCache(FirebaseFirestore.instance),
   );
 
   /// Creates a unique emulator account named after [label].

@@ -2,8 +2,10 @@ import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
 import 'package:features_bookmarks/src/add_bookmark_sheet.dart';
 import 'package:features_bookmarks/src/bookmark_card.dart';
+import 'package:features_bookmarks/src/clipboard_reader.dart';
 import 'package:features_bookmarks/src/failure_message.dart';
 import 'package:features_bookmarks/src/providers.dart';
+import 'package:features_bookmarks/src/sign_in_prompt_host.dart';
 import 'package:features_bookmarks/src/url_opener.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -93,19 +95,29 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
   Widget build(BuildContext context) {
     final async = ref.watch(bookmarksProvider);
     final limit = ref.watch(bookmarkLimitProvider);
+    final signedIn = ref.watch(isSignedInProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Bookmarks'),
         actions: [
           PopupMenuButton<String>(
             tooltip: 'More options',
-            onSelected: (_) => _signOut(),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'sign-out',
-                height: 48,
-                child: Text('Sign out'),
-              ),
+            onSelected: (value) => value == 'sign-in'
+                ? ref.read(requestSignInProvider)(context)
+                : _signOut(),
+            itemBuilder: (_) => [
+              if (signedIn)
+                const PopupMenuItem(
+                  value: 'sign-out',
+                  height: 48,
+                  child: Text('Sign out'),
+                )
+              else
+                const PopupMenuItem(
+                  value: 'sign-in',
+                  height: 48,
+                  child: Text('Sync across devices'),
+                ),
             ],
           ),
         ],
@@ -120,17 +132,19 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
         child: ConstrainedBox(
           key: const ValueKey('content-column'),
           constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-          child: async.hasValue
-              ? _buildList(
-                  async.requireValue
-                      .where((b) => !_hidden.contains(b.id))
-                      .toList(),
-                  limit: limit,
-                  full: async.requireValue.length >= limit,
-                )
-              : async.hasError
-              ? _ErrorView(onRetry: () => ref.invalidate(bookmarksProvider))
-              : const Center(child: CircularProgressIndicator()),
+          child: SignInPromptHost(
+            child: async.hasValue
+                ? _buildList(
+                    async.requireValue
+                        .where((b) => !_hidden.contains(b.id))
+                        .toList(),
+                    limit: limit,
+                    full: async.requireValue.length >= limit,
+                  )
+                : async.hasError
+                ? _ErrorView(onRetry: () => ref.invalidate(bookmarksProvider))
+                : const Center(child: CircularProgressIndicator()),
+          ),
         ),
       ),
     );
@@ -191,14 +205,22 @@ class _DeleteBackground extends StatelessWidget {
   }
 }
 
-class _EmptyView extends StatelessWidget {
+class _EmptyView extends ConsumerWidget {
   const _EmptyView();
 
+  Future<void> _paste(BuildContext context, WidgetRef ref) async {
+    final text = httpUrlOrNull(
+      await ref.read(clipboardReaderProvider).readText(),
+    );
+    if (!context.mounted) return;
+    await AddBookmarkSheet.show(context, initialText: text);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -206,16 +228,79 @@ class _EmptyView extends StatelessWidget {
             Icon(
               Icons.bookmark_border,
               size: 64,
-              color: theme.colorScheme.onSurfaceVariant,
+              color: theme.colorScheme.primary,
             ),
             const SizedBox(height: 16),
-            Text(
-              'Nothing saved yet — share a link from any app or tap Add',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge,
+            Semantics(
+              header: true,
+              child: Text(
+                'Save links from anywhere',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _Step(1, Icons.apps, 'Open any app')),
+                Expanded(child: _Step(2, Icons.ios_share, 'Tap Share')),
+                Expanded(
+                  child: _Step(
+                    3,
+                    Icons.bookmark_add_outlined,
+                    'Pick Bookmarks',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 32),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => _paste(context, ref),
+              icon: const Icon(Icons.content_paste),
+              label: const Text('Paste a link'),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _Step extends StatelessWidget {
+  const _Step(this.number, this.icon, this.label);
+
+  final int number;
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      label: 'Step $number: $label',
+      excludeSemantics: true,
+      child: Column(
+        children: [
+          CircleAvatar(
+            radius: 28,
+            backgroundColor: theme.colorScheme.primaryContainer,
+            child: Icon(icon, color: theme.colorScheme.onPrimaryContainer),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '$number',
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium,
+          ),
+        ],
       ),
     );
   }
@@ -254,6 +339,9 @@ class _ErrorView extends StatelessWidget {
   }
 }
 
+const _syncedNote =
+    'Your synced links stay in your account. Sign in again to see them.';
+
 class _SignOutDialog extends StatelessWidget {
   const _SignOutDialog({required this.count});
 
@@ -261,11 +349,12 @@ class _SignOutDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = count == 1
+    final warning = count == 1
         ? "1 saved link hasn't synced yet. Sign out anyway? "
               'It will upload next time you sign in as this account.'
         : "$count saved links haven't synced yet. Sign out anyway? "
               'They will upload next time you sign in as this account.';
+    final text = '$warning $_syncedNote';
     return AlertDialog(
       title: const Text('Unsynced links'),
       content: Text(text),

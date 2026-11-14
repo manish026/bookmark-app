@@ -14,7 +14,7 @@ class EmulatorRest {
     required this.projectId,
     this.authPort = 9099,
     this.firestorePort = 8080,
-    this.apiKey = 'demo-api-key',
+    required this.apiKey,
   });
 
   /// Emulator host as seen from the device (10.0.2.2 on Android emulators).

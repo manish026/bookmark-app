@@ -205,3 +205,18 @@ class InMemoryPendingQueue implements PendingQueue {
     nativeInbox = [];
   }
 }
+
+/// [PromptStateStore] held in memory.
+class InMemoryPromptStateStore implements PromptStateStore {
+  /// Creates a store, optionally pre-filled with [state].
+  InMemoryPromptStateStore([this.state = const SignInPromptState()]);
+
+  /// The stored state.
+  SignInPromptState state;
+
+  @override
+  Future<SignInPromptState> load() async => state;
+
+  @override
+  Future<void> save(SignInPromptState state) async => this.state = state;
+}

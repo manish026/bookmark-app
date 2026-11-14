@@ -64,7 +64,14 @@ List<Override> sessionOverrides(AppDependencies deps, String uid) => [
 ///
 /// Signing out disposes the scope (and with it the repository); signing in
 /// as someone else builds a fresh one. While signed out [child] is not built.
-class SignedInScope extends ConsumerWidget {
+///
+/// Each instance serves exactly one session: once its uid goes away it shows
+/// the splash for good. Its route page can outlive the session while the
+/// router's exit transition runs, and if the user signs in again during that
+/// window the router builds a new page for the new session. Re-building
+/// [child] here as well would mount the ShellRoute's navigator (a GlobalKey)
+/// twice.
+class SignedInScope extends ConsumerStatefulWidget {
   /// Creates a [SignedInScope].
   const SignedInScope({required this.child, super.key});
 
@@ -72,16 +79,36 @@ class SignedInScope extends ConsumerWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SignedInScope> createState() => _SignedInScopeState();
+}
+
+class _SignedInScopeState extends ConsumerState<SignedInScope> {
+  String? _boundUid;
+  bool _ended = false;
+
+  @override
+  Widget build(BuildContext context) {
     final uid = ref.watch(sessionUidProvider);
-    if (uid == null) return const SplashScreen();
+    if (_ended) return const SplashScreen();
+    if (uid == null) {
+      _ended = _boundUid != null;
+      return const SplashScreen();
+    }
+    final bound = _boundUid ??= uid;
+    if (bound != uid) {
+      _ended = true;
+      return const SplashScreen();
+    }
     final deps = ref.watch(appDependenciesProvider);
     return ProviderScope(
       key: ValueKey('session-$uid'),
       overrides: sessionOverrides(deps, uid),
       child: _SessionBinder(
         uid: uid,
-        child: EnrichmentRunner(enabled: deps.enrichmentEnabled, child: child),
+        child: EnrichmentRunner(
+          enabled: deps.enrichmentEnabled,
+          child: widget.child,
+        ),
       ),
     );
   }

@@ -27,10 +27,14 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
+struct NoCurrentUserError: Error {}
+
 struct FakeTokenProvider: TokenProvider {
     enum Mode {
         case signedIn(AuthSession)
         case signedOut
+        /// Firebase Auth style failure while no user is stored.
+        case noCurrentUser
         case throwing(storedUid: String?)
         case hanging(storedUid: String?)
     }
@@ -40,7 +44,7 @@ struct FakeTokenProvider: TokenProvider {
     func currentUid() -> String? {
         switch mode {
         case .signedIn(let s): return s.uid
-        case .signedOut: return nil
+        case .signedOut, .noCurrentUser: return nil
         case .throwing(let uid), .hanging(let uid): return uid
         }
     }
@@ -49,6 +53,7 @@ struct FakeTokenProvider: TokenProvider {
         switch mode {
         case .signedIn(let s): return s
         case .signedOut: return nil
+        case .noCurrentUser: throw NoCurrentUserError()
         case .throwing: throw URLError(.notConnectedToInternet)
         case .hanging:
             // Ignores cancellation on purpose, like an SDK call might.

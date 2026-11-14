@@ -49,7 +49,7 @@ final class ShareViewController: NSViewController {
         spinner.stopAnimation(nil)
         spinner.isHidden = true
         label.stringValue = ShareEnvironment.message(for: result)
-        try? await Task.sleep(nanoseconds: result == .saved ? 700_000_000 : 1_600_000_000)
+        try? await Task.sleep(nanoseconds: result.isSilentSuccess ? 700_000_000 : 1_600_000_000)
         extensionContext?.completeRequest(returningItems: nil)
     }
 }

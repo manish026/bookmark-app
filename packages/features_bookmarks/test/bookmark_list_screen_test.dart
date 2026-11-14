@@ -39,11 +39,51 @@ void main() {
     testWidgets('empty state', (tester) async {
       final h = Harness();
       await h.pump(tester, screen);
-      expect(
-        find.text('Nothing saved yet — share a link from any app or tap Add'),
-        findsOneWidget,
-      );
+      expect(find.text('Save links from anywhere'), findsOneWidget);
+      expect(find.text('Open any app'), findsOneWidget);
+      expect(find.text('Tap Share'), findsOneWidget);
+      expect(find.text('Pick Bookmarks'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Paste a link'), findsOneWidget);
       expect(find.text('Add'), findsOneWidget);
+    });
+
+    testWidgets('paste a link opens the add sheet prefilled from clipboard', (
+      tester,
+    ) async {
+      final h = Harness();
+      h.clipboard.text = 'https://example.com/from-clipboard';
+      await h.pump(tester, screen);
+      await tester.tap(find.text('Paste a link'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddBookmarkSheet), findsOneWidget);
+      expect(find.text('https://example.com/from-clipboard'), findsOneWidget);
+    });
+
+    testWidgets('paste a link leaves the field empty for non-URL text', (
+      tester,
+    ) async {
+      final h = Harness();
+      h.clipboard.text = 'just some words';
+      await h.pump(tester, screen);
+      await tester.tap(find.text('Paste a link'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddBookmarkSheet), findsOneWidget);
+      expect(find.text('just some words'), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '',
+      );
+    });
+
+    testWidgets('empty state fits a small phone without overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await Harness().pump(tester, screen);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Paste a link'), findsOneWidget);
     });
 
     testWidgets('error state with retry', (tester) async {
@@ -212,7 +252,8 @@ void main() {
       expect(
         find.text(
           "1 saved link hasn't synced yet. Sign out anyway? "
-          'It will upload next time you sign in as this account.',
+          'It will upload next time you sign in as this account. '
+          'Your synced links stay in your account. Sign in again to see them.',
         ),
         findsOneWidget,
       );
@@ -235,6 +276,29 @@ void main() {
       await tester.tap(find.text('Sign out anyway'));
       await tester.pumpAndSettle();
       expect(h.auth.signOutCalls, 1);
+    });
+
+    testWidgets('signed in: no sync entry in the menu', (tester) async {
+      final h = Harness();
+      await h.pump(tester, screen);
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign out'), findsOneWidget);
+      expect(find.text('Sync across devices'), findsNothing);
+    });
+
+    testWidgets('guest: sync entry requests sign-in, no sign out', (
+      tester,
+    ) async {
+      final h = Harness(signedIn: false);
+      await h.pump(tester, screen);
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign out'), findsNothing);
+      await tester.tap(find.text('Sync across devices'));
+      await tester.pumpAndSettle();
+      expect(h.signInRequests, 1);
+      expect(h.auth.signOutCalls, 0);
     });
 
     testWidgets('errors show a snack bar', (tester) async {

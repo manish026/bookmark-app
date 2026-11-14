@@ -1,4 +1,5 @@
 import 'package:bookmark_app/app.dart';
+import 'package:bookmark_app/di/signed_in_scope.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
 import 'package:features_auth/features_auth.dart';
@@ -41,6 +42,65 @@ void main() {
       expect(find.byType(SignInScreen), findsOneWidget);
       expect(find.byType(BookmarkListScreen), findsNothing);
     });
+
+    testWidgets('signing out and back in again shows a working list', (
+      tester,
+    ) async {
+      h = Harness(initialState: Harness.signedIn);
+      await h.pumpApp(tester);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+
+      h.auth.emit(const SignedOut());
+      await h.settle(tester);
+      expect(find.byType(SignInScreen), findsOneWidget);
+
+      h.auth.emit(Harness.signedIn);
+      await h.settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+      expect(find.byType(SignInScreen), findsNothing);
+
+      h.auth.emit(const SignedOut());
+      await h.settle(tester);
+      h.auth.emit(Harness.signedIn);
+      await h.settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+    });
+
+    testWidgets(
+      'signing back in while the signed-out list is still animating away '
+      'does not duplicate the shell navigator',
+      (tester) async {
+        // Real devices: the user (or a fast emulator sign-in) signs in again
+        // before the old list page's exit transition has finished, so the
+        // old shell page is still mounted when the new one is built.
+        h = Harness(initialState: Harness.signedIn);
+        await h.pumpApp(tester);
+        expect(find.byType(BookmarkListScreen), findsOneWidget);
+
+        h.auth.emit(const SignedOut());
+        for (
+          var i = 0;
+          i < 10 && find.byType(SignInScreen).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(
+          find.byType(SignedInScope, skipOffstage: false),
+          findsOneWidget,
+          reason: 'old page must still be mid-transition for this test',
+        );
+
+        h.auth.emit(Harness.signedIn);
+        await h.settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(BookmarkListScreen), findsOneWidget);
+        expect(find.byType(SignInScreen), findsNothing);
+      },
+    );
 
     testWidgets('signed in at launch goes straight to the list', (
       tester,

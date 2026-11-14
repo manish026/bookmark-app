@@ -222,7 +222,7 @@ final class ShareSaveCoordinatorTests: XCTestCase {
         let transport = FakeTransport(.status(200, "{}"))
         let (coordinator, inbox) = try make(tokens: .init(mode: .signedOut), transport: transport)
         let result = await coordinator.save(rawURL: "  https://example.com/a  ")
-        XCTAssertEqual(result, .queuedForLater(.notSignedIn))
+        XCTAssertEqual(result, .savedLocally(.guest))
         XCTAssertTrue(transport.requests.isEmpty)
         XCTAssertEqual(try inbox.drain(), [InboxEntry(url: "https://example.com/a", queuedAt: 1_700_000_000_500, uid: nil)])
     }
@@ -230,7 +230,7 @@ final class ShareSaveCoordinatorTests: XCTestCase {
     func testTokenFailureQueuesWithStoredUid() async throws {
         let (coordinator, inbox) = try make(tokens: .init(mode: .throwing(storedUid: "user1")))
         let result = await coordinator.save(rawURL: "https://example.com/a")
-        XCTAssertEqual(result, .queuedForLater(.authFailed))
+        XCTAssertEqual(result, .savedLocally(.offline))
         XCTAssertEqual(try inbox.drain().map(\.uid), ["user1"])
     }
 
@@ -239,7 +239,7 @@ final class ShareSaveCoordinatorTests: XCTestCase {
         let started = Date()
         let result = await coordinator.save(rawURL: "https://example.com/a")
         XCTAssertLessThan(Date().timeIntervalSince(started), 2)
-        XCTAssertEqual(result, .queuedForLater(.authFailed))
+        XCTAssertEqual(result, .savedLocally(.offline))
         XCTAssertEqual(try inbox.drain().map(\.uid), ["user1"])
     }
 
@@ -249,21 +249,74 @@ final class ShareSaveCoordinatorTests: XCTestCase {
             transport: FakeTransport(.error(URLError(.notConnectedToInternet)))
         )
         let result = await coordinator.save(rawURL: "https://example.com/a")
-        XCTAssertEqual(result, .queuedForLater(.writeFailed))
+        XCTAssertEqual(result, .savedLocally(.offline))
         XCTAssertEqual(try inbox.drain(), [InboxEntry(url: "https://example.com/a", queuedAt: 1_700_000_000_500, uid: "user1")])
     }
 
-    func testHttpErrorQueues() async throws {
+    func testHttp5xxQueuesAsWriteFailed() async throws {
         let (coordinator, inbox) = try make(tokens: .init(mode: .signedIn(session)), transport: FakeTransport(.status(500, "boom")))
         let result = await coordinator.save(rawURL: "https://example.com/a")
-        XCTAssertEqual(result, .queuedForLater(.writeFailed))
-        XCTAssertEqual(try inbox.drain().count, 1)
+        XCTAssertEqual(result, .savedLocally(.writeFailed))
+        XCTAssertEqual(try inbox.drain().map(\.uid), ["user1"])
+    }
+
+    func testHttp4xxQueuesAsWriteFailed() async throws {
+        let (coordinator, inbox) = try make(tokens: .init(mode: .signedIn(session)), transport: FakeTransport(.status(403, "denied")))
+        let result = await coordinator.save(rawURL: "https://example.com/a")
+        XCTAssertEqual(result, .savedLocally(.writeFailed))
+        XCTAssertEqual(try inbox.drain().map(\.uid), ["user1"])
+    }
+
+    func testNoCurrentUserErrorIsGuestWithoutUid() async throws {
+        let transport = FakeTransport(.status(200, "{}"))
+        let (coordinator, inbox) = try make(tokens: .init(mode: .noCurrentUser), transport: transport)
+        let result = await coordinator.save(rawURL: "https://example.com/a")
+        XCTAssertEqual(result, .savedLocally(.guest))
+        XCTAssertTrue(transport.requests.isEmpty)
+        XCTAssertEqual(try inbox.drain().map(\.uid), [nil])
+    }
+
+    func testMissingConfigurationAndNoSessionIsGuestWithoutUid() async throws {
+        let (coordinator, inbox) = try make(tokens: .init(mode: .signedOut), transport: nil)
+        let result = await coordinator.save(rawURL: "https://example.com/a")
+        XCTAssertEqual(result, .savedLocally(.guest))
+        XCTAssertEqual(try inbox.drain().map(\.uid), [nil])
+    }
+
+    func testGuestSaveDoesNotNeedNetwork() async throws {
+        let transport = FakeTransport(.error(URLError(.notConnectedToInternet)))
+        let (coordinator, _) = try make(tokens: .init(mode: .signedOut), transport: transport)
+        let result = await coordinator.save(rawURL: "https://example.com/a")
+        XCTAssertEqual(result, .savedLocally(.guest))
+        XCTAssertTrue(transport.requests.isEmpty)
+    }
+
+    func testOnlySilentOutcomesSkipSyncCopy() {
+        XCTAssertTrue(ShareSaveResult.saved.isSilentSuccess)
+        XCTAssertTrue(ShareSaveResult.savedLocally(.guest).isSilentSuccess)
+        XCTAssertFalse(ShareSaveResult.savedLocally(.offline).isSilentSuccess)
+        XCTAssertFalse(ShareSaveResult.savedLocally(.writeFailed).isSilentSuccess)
+        XCTAssertFalse(ShareSaveResult.invalid.isSilentSuccess)
+    }
+
+    func testGuestInboxJsonShapeOmitsOrNullsUidAndStaysDecodable() throws {
+        let dir = try makeTempDirectory()
+        try InboxStore(directory: dir).enqueue(InboxEntry(url: "https://a/", queuedAt: 7, uid: nil))
+        let line = try String(contentsOf: dir.appendingPathComponent(InboxStore.fileName), encoding: .utf8)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        XCTAssertEqual(json["url"] as? String, "https://a/")
+        XCTAssertEqual(json["queuedAt"] as? Int, 7)
+        XCTAssertNil(json["uid"])
+        // Older files that carried no uid key must still drain.
+        let legacy = Data("{\"url\":\"https://old/\",\"queuedAt\":1}\n".utf8)
+        try legacy.write(to: dir.appendingPathComponent(InboxStore.fileName))
+        XCTAssertEqual(try InboxStore(directory: dir).drain(), [InboxEntry(url: "https://old/", queuedAt: 1, uid: nil)])
     }
 
     func testMissingFirebaseConfigQueues() async throws {
         let (coordinator, inbox) = try make(tokens: .init(mode: .signedIn(session)), transport: nil)
         let result = await coordinator.save(rawURL: "https://example.com/a")
-        XCTAssertEqual(result, .queuedForLater(.notSignedIn))
+        XCTAssertEqual(result, .savedLocally(.guest))
         XCTAssertEqual(try inbox.drain().map(\.uid), ["user1"])
     }
 

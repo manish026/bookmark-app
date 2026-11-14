@@ -50,10 +50,32 @@ class FakeUrlOpener implements UrlOpener {
   }
 }
 
+class FakeClipboardReader implements ClipboardReader {
+  String? text;
+
+  @override
+  Future<String?> readText() async => text;
+}
+
 class Harness {
-  Harness({InMemoryBookmarkRepository? repo, FakeMetadataFetcher? fetcher})
-    : repo = repo ?? InMemoryBookmarkRepository(),
-      fetcher = fetcher ?? FakeMetadataFetcher();
+  Harness({
+    InMemoryBookmarkRepository? repo,
+    FakeMetadataFetcher? fetcher,
+    this.signedIn = true,
+    this.enrichmentEnabled = true,
+    SignInPromptState promptState = const SignInPromptState(),
+    DateTime Function()? now,
+  }) : repo = repo ?? InMemoryBookmarkRepository(),
+       fetcher = fetcher ?? FakeMetadataFetcher(),
+       promptStore = InMemoryPromptStateStore(promptState),
+       policy = SignInPromptPolicy(now: now ?? () => epoch);
+
+  final bool signedIn;
+  final bool enrichmentEnabled;
+  final InMemoryPromptStateStore promptStore;
+  final SignInPromptPolicy policy;
+  final clipboard = FakeClipboardReader();
+  int signInRequests = 0;
 
   final InMemoryBookmarkRepository repo;
   final FakeMetadataFetcher fetcher;
@@ -72,6 +94,12 @@ class Harness {
         SignOutSafely(auth: auth, queue: queue, repository: repo),
       ),
       urlOpenerProvider.overrideWithValue(opener),
+      isSignedInProvider.overrideWithValue(signedIn),
+      requestSignInProvider.overrideWithValue((_) async => signInRequests++),
+      promptStateStoreProvider.overrideWithValue(promptStore),
+      signInPromptPolicyProvider.overrideWithValue(policy),
+      enrichmentEnabledProvider.overrideWithValue(enrichmentEnabled),
+      clipboardReaderProvider.overrideWithValue(clipboard),
       bookmarkImageBuilderProvider.overrideWithValue(
         (context, url, placeholder) => SizedBox(key: ValueKey('img:$url')),
       ),

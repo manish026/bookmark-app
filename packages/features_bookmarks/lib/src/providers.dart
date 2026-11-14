@@ -1,4 +1,5 @@
 import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 Never _unimplemented(String name) => throw UnimplementedError(
@@ -29,6 +30,30 @@ final signOutSafelyProvider = Provider<SignOutSafely>(
 final currentUidProvider = Provider<String>(
   (ref) => _unimplemented('currentUidProvider'),
 );
+
+/// Seam: the app overrides this with whether a user is signed in.
+final isSignedInProvider = Provider<bool>(
+  (ref) => _unimplemented('isSignedInProvider'),
+);
+
+/// Seam: the app wires this to the sign-in sheet.
+final requestSignInProvider = Provider<Future<void> Function(BuildContext)>(
+  (ref) => _unimplemented('requestSignInProvider'),
+);
+
+/// Seam: the app overrides this with the local prompt-state store.
+final promptStateStoreProvider = Provider<PromptStateStore>(
+  (ref) => _unimplemented('promptStateStoreProvider'),
+);
+
+/// When the soft sign-in prompt is allowed to appear.
+final signInPromptPolicyProvider = Provider<SignInPromptPolicy>(
+  (ref) => SignInPromptPolicy(),
+);
+
+/// Whether metadata enrichment runs (false on web); the sign-in prompt
+/// then does not wait for a card to finish enriching.
+final enrichmentEnabledProvider = Provider<bool>((ref) => true);
 
 // Every provider below that reads a seam declares it in `dependencies`.
 // That makes Riverpod build it in the nearest scope overriding a seam (the

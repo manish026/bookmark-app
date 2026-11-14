@@ -9,9 +9,11 @@ import 'package:flutter/foundation.dart';
 
 /// [FirebaseOptions] for the running platform.
 abstract final class AppFirebaseOptions {
+  // Fake but well-formed ("AIza" + 35 chars): the iOS/macOS SDK aborts at
+  // Firebase.initializeApp on a malformed key, and the emulators accept any.
   static const _apiKey = String.fromEnvironment(
     'FIREBASE_API_KEY',
-    defaultValue: 'demo-api-key',
+    defaultValue: 'AIzaSyDemoKeyDemoKeyDemoKeyDemoKey00000',
   );
   static const _appId = String.fromEnvironment('FIREBASE_APP_ID');
   static const _senderId = String.fromEnvironment(
