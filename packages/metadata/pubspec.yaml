@@ -8,6 +8,10 @@ environment:
 
 # Add regular dependencies here.
 dependencies:
+  bookmarks_domain: ^1.0.0
+  core: ^1.0.0
+  html: ^0.15.7
+  http: ^1.6.0
   # path: ^1.9.0
 
 dev_dependencies:
