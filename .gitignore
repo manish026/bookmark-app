@@ -10,3 +10,6 @@ pubspec.lock
 **/ephemeral/
 firebase/.firebase/
 *.log
+GoogleService-Info.plist
+google-services.json
+**/firebase_options_local.dart

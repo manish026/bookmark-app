@@ -7,34 +7,33 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private var eventSink: EventChannel.EventSink? = null
-
-    // Share that arrived before Dart asked for it (cold start) or before a listener attached.
-    private var pendingShare: String? = null
+    // Shares that arrived before Dart asked for them (cold start) or before a listener attached,
+    // in arrival order.
+    private val shares = ShareQueue()
+    private var launchIntentQueued = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        pendingShare = shareUrlFrom(intent)
+        if (!launchIntentQueued) {
+            launchIntentQueued = true
+            shareUrlFrom(intent)?.let(shares::add)
+        }
 
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "getInitialShare" -> {
-                    val url = pendingShare
-                    pendingShare = null
-                    result.success(url)
-                }
+                "getInitialShare" -> result.success(shares.takeInitial())
                 else -> result.notImplemented()
             }
         }
         EventChannel(messenger, EVENT_CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    eventSink = events
+                    if (events != null) shares.attach { url -> events.success(url) }
                 }
 
                 override fun onCancel(arguments: Any?) {
-                    eventSink = null
+                    shares.detach()
                 }
             },
         )
@@ -43,9 +42,7 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val url = shareUrlFrom(intent) ?: return
-        val sink = eventSink
-        if (sink != null) sink.success(url) else pendingShare = url
+        shareUrlFrom(intent)?.let(shares::add)
     }
 
     private fun shareUrlFrom(intent: Intent?): String? {

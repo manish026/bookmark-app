@@ -6,7 +6,7 @@
   "description": "Firestore security rules and emulator tests for the Bookmark app",
   "scripts": {
     "test": "node --test test/rules.test.js",
-    "test:rest-contract": "firebase emulators:exec --only auth,firestore --project demo-bookmark \"node --test test/rest_contract.test.js\""
+    "test:rest-contract": "npx --yes firebase-tools emulators:exec --only auth,firestore --project demo-bookmark \"node --test test/rest_contract.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

@@ -24,24 +24,38 @@ abstract final class UrlNormalizer {
     'spm',
   };
 
+  /// Longest accepted URL, matching the Firestore rules cap on `url` and
+  /// `normalizedUrl`. Counted in UTF-16 code units (Dart `String.length`,
+  /// Swift `utf16.count`), which is never fewer than the Unicode code points
+  /// the rules' `size()` may count, so this check is never looser than the
+  /// rules. The normalised URL is pure ASCII, so for it every unit agrees.
+  static const maxLength = 2048;
+
   /// Returns the normalised URL string or an [InvalidUrl] failure.
   ///
-  /// Rules: trim; scheme must be http or https (case-insensitive) followed
-  /// by `://`; userinfo and IPv6 literals are rejected; host lowercased;
+  /// Rules: trim; the trimmed input must be at most [maxLength] UTF-16 code
+  /// units; scheme must be http or https (ASCII case-insensitive) followed
+  /// by `://`; userinfo and IPv6 literals are rejected; host lowercased
+  /// ASCII-only (`A`-`Z` only, and never inside an existing `%XX` escape);
   /// empty path becomes `/`; default ports (80 for http, 443 for https)
   /// removed; fragment removed; `utm_*` and [trackingParams] removed (key
-  /// compared case-insensitively); remaining query segments sorted by key,
-  /// ties by whole segment, empty segments dropped; exactly one trailing
-  /// slash on the path is removed unless the path is just `/`; characters
-  /// below 0x21 and above 0x7E are percent-encoded as UTF-8 with uppercase
-  /// hex; existing `%XX` escapes are kept verbatim (never decoded or
-  /// re-cased).
+  /// compared ASCII case-insensitively); remaining query segments sorted by
+  /// key, ties by whole segment, empty segments dropped; exactly one
+  /// trailing slash on the path is removed unless the path is just `/`;
+  /// characters below 0x21 and above 0x7E in host, path and query are
+  /// percent-encoded as UTF-8 with uppercase hex; existing `%XX` escapes are
+  /// kept verbatim (never decoded or re-cased). The result is ASCII-only and
+  /// is rejected when longer than [maxLength]. Delimiters (`:/?#&=@`) are
+  /// matched as single code points, so a following combining mark never
+  /// hides one (the Swift mirror works on Unicode scalars for the same
+  /// reason).
   static Result<String> normalize(String raw) {
     const invalid = Err<String>(InvalidUrl('Not a valid http(s) URL'));
     final input = raw.trim();
+    if (input.length > maxLength) return invalid;
     final schemeEnd = input.indexOf('://');
     if (schemeEnd <= 0) return invalid;
-    final scheme = input.substring(0, schemeEnd).toLowerCase();
+    final scheme = _asciiLower(input.substring(0, schemeEnd));
     if (scheme != 'http' && scheme != 'https') return invalid;
 
     var rest = input.substring(schemeEnd + 3);
@@ -73,10 +87,10 @@ abstract final class UrlNormalizer {
         if (port < 1 || port > 65535) return invalid;
       }
     }
-    if (host.isEmpty || host.contains(RegExp(r'[\s\x00-\x1f\x7f\\]'))) {
+    if (host.isEmpty || host.contains(RegExp(r'[\s\x00-\x1f\x7f\x85\\]'))) {
       return invalid;
     }
-    host = host.toLowerCase();
+    host = _encode(_lowerHost(host));
     if (port == (scheme == 'https' ? 443 : 80)) port = null;
 
     if (path.length > 1 && path.endsWith('/')) {
@@ -88,7 +102,7 @@ abstract final class UrlNormalizer {
       if (segment.isEmpty) continue;
       final eq = segment.indexOf('=');
       final key = eq < 0 ? segment : segment.substring(0, eq);
-      final lowerKey = key.toLowerCase();
+      final lowerKey = _asciiLower(key);
       if (lowerKey.startsWith('utm_') || trackingParams.contains(lowerKey)) {
         continue;
       }
@@ -107,7 +121,43 @@ abstract final class UrlNormalizer {
         ..write('?')
         ..write(segments.map((s) => s.$2).join('&'));
     }
-    return Result.ok(out.toString());
+    final normalized = out.toString();
+    if (normalized.length > maxLength) return invalid;
+    return Result.ok(normalized);
+  }
+
+  static bool _isUpper(int c) => c >= 0x41 && c <= 0x5a;
+
+  static bool _isHex(int c) =>
+      (c >= 0x30 && c <= 0x39) ||
+      (c >= 0x41 && c <= 0x46) ||
+      (c >= 0x61 && c <= 0x66);
+
+  static String _asciiLower(String s) =>
+      String.fromCharCodes(s.codeUnits.map((c) => _isUpper(c) ? c + 0x20 : c));
+
+  /// ASCII-lowercases [host] but copies `%XX` escapes verbatim, so an
+  /// encoded non-ASCII host stays stable when normalised again.
+  static String _lowerHost(String host) {
+    final units = host.codeUnits;
+    final out = StringBuffer();
+    var i = 0;
+    while (i < units.length) {
+      final c = units[i];
+      if (c == 0x25 &&
+          i + 2 < units.length &&
+          _isHex(units[i + 1]) &&
+          _isHex(units[i + 2])) {
+        out.writeCharCode(c);
+        out.writeCharCode(units[i + 1]);
+        out.writeCharCode(units[i + 2]);
+        i += 3;
+        continue;
+      }
+      out.writeCharCode(_isUpper(c) ? c + 0x20 : c);
+      i++;
+    }
+    return out.toString();
   }
 
   static String _encode(String s) {

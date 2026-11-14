@@ -12,6 +12,11 @@ import 'package:flutter/foundation.dart';
 /// The upload only counts as confirmed while [uid] is still the signed-in
 /// user, so signing out (or switching accounts) mid-upload keeps the guest
 /// data for the next session start instead of deleting it.
+///
+/// Guest links left behind (upload failed, refused, or the session ended
+/// first) stay the guest's own: after a sign-out they show in the guest list
+/// (the app says why), and they upload into whichever account signs in next.
+/// Each link is uploaded once; nothing is deleted before it is confirmed.
 class GuestMigrator {
   /// Creates a migrator for the device's guest store [local].
   GuestMigrator({
@@ -35,6 +40,13 @@ class GuestMigrator {
     final run = _tail.then((_) => _migrateOnce(uid, remote));
     _tail = run.then<void>((_) {}, onError: (Object _) {});
     return run;
+  }
+
+  /// Whether the guest store still holds links (none uploaded yet, or some
+  /// whose upload failed or was refused).
+  Future<bool> hasGuestBookmarks() async {
+    final probe = await _local.fetchPage(limit: 1);
+    return probe.valueOrNull?.items.isNotEmpty ?? false;
   }
 
   bool _isActive(String uid) => switch (_auth.currentState) {

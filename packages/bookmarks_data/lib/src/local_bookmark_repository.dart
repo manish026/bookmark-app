@@ -31,7 +31,6 @@ final class LocalBookmarkRepository implements BookmarkRepository {
   final DateTime Function() _now;
   final _changes = StreamController<void>.broadcast(sync: true);
   final _items = <String, Bookmark>{};
-  bool _loaded = false;
   Future<void> _tail = Future.value();
 
   Future<SharedPreferences> get _prefs async =>
@@ -43,9 +42,13 @@ final class LocalBookmarkRepository implements BookmarkRepository {
     return result;
   }
 
-  Future<void> _ensureLoaded() async {
-    if (_loaded) return;
-    final raw = (await _prefs).getString(storageKey);
+  /// Re-reads the persisted blob into the cache. Called inside every
+  /// serialised operation so another instance or browser tab that wrote in
+  /// the meantime is never overwritten with a stale copy.
+  Future<void> _refresh() async {
+    final prefs = await _prefs;
+    await prefs.reload();
+    final raw = prefs.getString(storageKey);
     _items.clear();
     if (raw != null) {
       try {
@@ -60,7 +63,6 @@ final class LocalBookmarkRepository implements BookmarkRepository {
         // Corrupt blob: start empty; the next write replaces it.
       }
     }
-    _loaded = true;
   }
 
   Bookmark? _decode(Map<String, Object?> json) {
@@ -90,13 +92,14 @@ final class LocalBookmarkRepository implements BookmarkRepository {
       return byDate != 0 ? byDate : a.id.compareTo(b.id);
     });
 
-  /// Applies [change] to a copy of the store and persists it; the cache and
+  /// Applies [change] to a copy of the freshly re-read store (so deletes and
+  /// upserts from other tabs are respected) and persists it; the cache and
   /// listeners only change once the write succeeded.
   Future<Result<T>> _mutate<T>(
     Result<T> Function(Map<String, Bookmark> items) change,
   ) => _exclusive(() async {
     try {
-      await _ensureLoaded();
+      await _refresh();
       final draft = Map<String, Bookmark>.of(_items);
       final result = change(draft);
       if (!result.isOk) return result;
@@ -122,7 +125,7 @@ final class LocalBookmarkRepository implements BookmarkRepository {
           (_) => controller.add(_sorted().take(limit).toList()),
         );
         controller.onCancel = sub.cancel;
-        _exclusive(_ensureLoaded).then(
+        _exclusive(_refresh).then(
           (_) {
             if (!controller.isClosed) {
               controller.add(_sorted().take(limit).toList());
@@ -143,7 +146,7 @@ final class LocalBookmarkRepository implements BookmarkRepository {
           return const Result.err(Unknown('Invalid page cursor'));
         }
         try {
-          await _ensureLoaded();
+          await _refresh();
         } on Object catch (e) {
           return Result.err(Unknown('Local store error: $e'));
         }
@@ -211,7 +214,7 @@ final class LocalBookmarkRepository implements BookmarkRepository {
     int limit = 10,
   }) => _exclusive(() async {
     try {
-      await _ensureLoaded();
+      await _refresh();
     } on Object catch (e) {
       return Result.err(Unknown('Local store error: $e'));
     }

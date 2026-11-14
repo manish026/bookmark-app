@@ -32,7 +32,14 @@ abstract final class FirestoreBootstrap {
   }
 
   /// Drops everything Firestore cached on this device so the next user
-  /// cannot see the previous user's data (design 6.3). Call after sign-out.
+  /// cannot see the previous user's data (design 6.3). This also deletes
+  /// writes the server never received, so call it only after a sign-out the
+  /// user confirmed through `SignOutSafely`, which first copies them into
+  /// the pending queue.
+  ///
+  /// `clearPersistence` fails (and is swallowed here) if the instance was
+  /// started again after `terminate`, so nothing may use Firestore until
+  /// this returns; the app holds back signed-in scopes meanwhile.
   ///
   /// Terminates the instance, then clears its persisted cache. Each step is
   /// best-effort: sign-out has already happened and must not fail here.

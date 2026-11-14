@@ -146,6 +146,89 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
   }
 }
 
+/// [InMemoryBookmarkRepository] that behaves like Firestore's local cache:
+/// while [offline], writes stay pending (only on this device), and
+/// [clearLocalCache] deletes every pending write, as clearing Firestore's
+/// persistence would.
+class PendingWritesRepository extends InMemoryBookmarkRepository
+    implements UnsyncedSaves {
+  /// Creates an empty, online repository.
+  PendingWritesRepository({super.now});
+
+  /// Ids written while offline that the server has not received.
+  final pendingIds = <String>{};
+
+  /// When set, [countUnsynced] returns this failure.
+  Failure? countFailure;
+
+  /// When set, [exportUnsyncedToQueue] returns this failure.
+  Failure? exportFailure;
+
+  /// Called at the start of [exportUnsyncedToQueue].
+  void Function()? onExport;
+
+  bool _offline = false;
+
+  /// Whether writes are held back. Going online delivers them.
+  bool get offline => _offline;
+  set offline(bool value) {
+    _offline = value;
+    if (!value) pendingIds.clear();
+  }
+
+  @override
+  Future<Result<Bookmark>> upsert(Bookmark bookmark) async {
+    final r = await super.upsert(bookmark);
+    if (r.isOk && _offline) pendingIds.add(bookmark.id);
+    return r;
+  }
+
+  @override
+  Future<Result<void>> waitForPendingWrites({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    if (pendingIds.isNotEmpty) return const Result.err(Offline('Offline'));
+    return super.waitForPendingWrites(timeout: timeout);
+  }
+
+  /// Drops every write the server has not received.
+  void clearLocalCache() {
+    for (final id in pendingIds.toList()) {
+      unawaited(delete(id));
+    }
+    pendingIds.clear();
+  }
+
+  @override
+  Future<Result<int>> countUnsynced() async {
+    final failure = countFailure;
+    if (failure != null) return Result.err(failure);
+    return Result.ok(pendingIds.length);
+  }
+
+  @override
+  Future<Result<int>> exportUnsyncedToQueue(
+    PendingQueue queue, {
+    required String uid,
+  }) async {
+    onExport?.call();
+    final failure = exportFailure;
+    if (failure != null) return Result.err(failure);
+    final unsent = snapshot.where((b) => pendingIds.contains(b.id)).toList();
+    for (final b in unsent) {
+      await queue.enqueue(
+        PendingShare(
+          url: b.url,
+          savedFrom: b.savedFrom,
+          queuedAt: b.createdAt,
+          uid: uid,
+        ),
+      );
+    }
+    return Result.ok(unsent.length);
+  }
+}
+
 /// [MetadataFetcher] with scripted per-URL results that records its calls.
 class FakeMetadataFetcher implements MetadataFetcher {
   /// Result for URLs without a script.

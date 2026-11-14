@@ -11,7 +11,7 @@ bundle id `dev.bookmarkinbox.app.ShareExtension`.
 |---|---|
 | Extension UI and entry point (AppKit) | `macos/ShareExtension/ShareViewController.swift` |
 | Firebase wiring and item loading | `ios/ShareExtension/ShareEnvironment.swift`; the macOS target references this same file |
-| Inbox MethodChannel `dev.bookmarkinbox.app/inbox` `drain` | `macos/Runner/InboxChannel.swift`, registered in `MainFlutterWindow.swift` |
+| Inbox MethodChannel `dev.bookmarkinbox.app/inbox` `drainBegin` / `drainCommit` | `macos/Runner/InboxChannel.swift`, registered in `MainFlutterWindow.swift` |
 | Entitlements with a team | `Runner/DebugProfile.entitlements`, `Runner/Release.entitlements`, `ShareExtension/ShareExtension.entitlements`: sandbox, network client, App Group, keychain access group |
 | Entitlements without a team | the `*-NoTeam.entitlements` variants: sandbox and network client only |
 | Script | `native/tools/add_share_extension.rb macos` (idempotent) |
@@ -63,7 +63,8 @@ app embeds `Contents/PlugIns/ShareExtension.appex`) and
    Extensions, then Sharing, and tick "Bookmark Inbox".
 3. In Safari, use Share, then Bookmark Inbox. Expected: "Saved ✓". With Wi-Fi
    off, expected: "Saved, will sync"; the app imports the link on next launch
-   through `drain`.
+   through `drainBegin` / `drainCommit` (two-phase, see
+   `../ios/SHARE_EXTENSION.md`, "Known limits").
 4. Guest mode (not signed in): the share shows "Saved ✓", exactly like a synced
    save, and never mentions signing in. The link goes to the inbox without a
    `uid` and the app imports it into the guest store on launch or foreground.

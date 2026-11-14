@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
@@ -19,6 +20,7 @@ void main() {
     Duration timeout = const Duration(seconds: 6),
     int maxBytes = 512 * 1024,
     int maxRedirects = 5,
+    HostResolver resolver = publicResolver,
   }) {
     final client = MockClient((request) async {
       calls.add(request.url);
@@ -26,6 +28,7 @@ void main() {
     });
     return HttpMetadataFetcher(
       client,
+      resolver: resolver,
       timeout: timeout,
       maxBytes: maxBytes,
       maxRedirects: maxRedirects,
@@ -33,6 +36,11 @@ void main() {
   }
 
   setUp(() => calls = []);
+
+  Future<List<String>> resolveTo(
+    Map<String, List<String>> table,
+    String host,
+  ) async => table[host] ?? ['93.184.216.34'];
 
   void expectUnavailable(Result<Metadata> result) {
     expect(result, isA<Err<Metadata>>());
@@ -80,6 +88,7 @@ void main() {
       });
       await HttpMetadataFetcher(
         client,
+        resolver: publicResolver,
         userAgent: 'TestAgent/1',
       ).fetch(Uri.parse('https://example.com/a'));
       expect(seen.headers['user-agent'], 'TestAgent/1');
@@ -247,8 +256,10 @@ void main() {
           headers: {'content-type': 'text/html'},
         ),
       );
-      final result = await HttpMetadataFetcher(client)
-          .fetch(Uri.parse('https://example.com/'));
+      final result = await HttpMetadataFetcher(
+        client,
+        resolver: publicResolver,
+      ).fetch(Uri.parse('https://example.com/'));
       expect(result.valueOrNull!.title, startsWith('Caf'));
     });
 
@@ -276,8 +287,10 @@ void main() {
           (_) async => throw http.ClientException('boom'),
         );
         expectUnavailable(
-          await HttpMetadataFetcher(client)
-              .fetch(Uri.parse('https://example.com/')),
+          await HttpMetadataFetcher(
+            client,
+            resolver: publicResolver,
+          ).fetch(Uri.parse('https://example.com/')),
         );
       },
     );
@@ -616,6 +629,7 @@ void main() {
       final client = _NeverClient(never);
       final fetcher = HttpMetadataFetcher(
         client,
+        resolver: publicResolver,
         timeout: const Duration(milliseconds: 100),
       );
 
@@ -640,6 +654,7 @@ void main() {
       });
       final fetcher = HttpMetadataFetcher(
         client,
+        resolver: publicResolver,
         timeout: const Duration(milliseconds: 100),
       );
       expectUnavailable(await fetcher.fetch(Uri.parse('https://example.com/')));
@@ -649,6 +664,7 @@ void main() {
       final client = _NeverClient(Completer<http.StreamedResponse>());
       final fetcher = HttpMetadataFetcher(
         client,
+        resolver: publicResolver,
         timeout: const Duration(milliseconds: 150),
       );
       final stopwatch = Stopwatch()..start();
@@ -701,7 +717,11 @@ void main() {
           headers: {'content-type': 'text/html'},
         );
       });
-      final fetcher = HttpMetadataFetcher(client, maxBytes: 16 * 1024);
+      final fetcher = HttpMetadataFetcher(
+        client,
+        resolver: publicResolver,
+        maxBytes: 16 * 1024,
+      );
       final result = await fetcher.fetch(Uri.parse('https://example.com/'));
 
       expect(result.valueOrNull!.title, 'Endless');
@@ -709,10 +729,142 @@ void main() {
     });
   });
 
+  group('DNS safety', () {
+    test(
+      'a public-looking name resolving privately is never requested',
+      () async {
+        final fetcher = fetcherFor(
+          (_) => htmlResponse(fixture('generic_article.html')),
+          resolver: (h) => resolveTo({
+            '127.0.0.1.nip.io': ['127.0.0.1'],
+          }, h),
+        );
+        expectUnavailable(
+          await fetcher.fetch(Uri.parse('https://127.0.0.1.nip.io/admin')),
+        );
+        expect(calls, isEmpty);
+      },
+    );
+
+    test('a mixed public and private answer is refused', () async {
+      final fetcher = fetcherFor(
+        (_) => htmlResponse(fixture('generic_article.html')),
+        resolver: (_) async => ['93.184.216.34', '192.168.1.10'],
+      );
+      expectUnavailable(
+        await fetcher.fetch(Uri.parse('https://rebind.example.com/')),
+      );
+      expect(calls, isEmpty);
+    });
+
+    test('a redirect to a name resolving privately is not followed', () async {
+      final fetcher = fetcherFor(
+        (request) => request.url.host == 'example.com'
+            ? redirectResponse('https://internal.attacker.test/x')
+            : htmlResponse(fixture('generic_article.html')),
+        resolver: (h) => resolveTo({
+          'internal.attacker.test': ['10.0.0.7'],
+        }, h),
+      );
+      expectUnavailable(await fetcher.fetch(Uri.parse('https://example.com/')));
+      expect(calls.map((u) => u.host), ['example.com']);
+    });
+
+    test(
+      'every reserved range is refused when a name resolves into it',
+      () async {
+        for (final address in [
+          '224.0.0.1',
+          '240.0.0.1',
+          '255.255.255.255',
+          '192.0.0.9',
+          '198.18.0.1',
+          '2001:db8::1',
+          '64:ff9b::7f00:1',
+          '2002:a00:1::',
+          '::ffff:127.0.0.1',
+          'ff02::1',
+          'fe80::1',
+        ]) {
+          final fetcher = fetcherFor(
+            (_) => htmlResponse(fixture('generic_article.html')),
+            resolver: (_) async => [address],
+          );
+          expectUnavailable(
+            await fetcher.fetch(Uri.parse('https://reserved.example.com/')),
+          );
+        }
+        expect(calls, isEmpty);
+      },
+    );
+
+    test('a resolver failure or hang yields MetadataUnavailable', () async {
+      expectUnavailable(
+        await fetcherFor(
+          (_) => htmlResponse(fixture('generic_article.html')),
+          resolver: (_) async => throw const SocketException('no dns'),
+        ).fetch(Uri.parse('https://example.com/')),
+      );
+      expectUnavailable(
+        await fetcherFor(
+          (_) => htmlResponse(fixture('generic_article.html')),
+          resolver: (_) => Completer<List<String>>().future,
+          timeout: const Duration(milliseconds: 100),
+        ).fetch(Uri.parse('https://example.com/')),
+      );
+      expect(calls, isEmpty);
+    });
+  });
+
+  group('image URL safety', () {
+    String page(String image) =>
+        '<html><head><title>T</title>'
+        '<meta property="og:image" content="$image"></head></html>';
+
+    test('a literal private image URL is dropped, the rest is kept', () async {
+      final result = await fetcherFor(
+        (_) => htmlResponse(page('http://192.168.0.1/cam.jpg')),
+      ).fetch(Uri.parse('https://example.com/'));
+      expect(result.valueOrNull, const Metadata(title: 'T'));
+    });
+
+    test('an image host resolving privately is dropped', () async {
+      final result = await fetcherFor(
+        (_) => htmlResponse(page('https://img.attacker.test/a.jpg')),
+        resolver: (h) => resolveTo({
+          'img.attacker.test': ['127.0.0.1'],
+        }, h),
+      ).fetch(Uri.parse('https://example.com/'));
+      expect(result.valueOrNull, const Metadata(title: 'T'));
+    });
+
+    test('a safe image is kept', () async {
+      final result = await fetcherFor(
+        (_) => htmlResponse(page('https://cdn.example.com/a.jpg')),
+      ).fetch(Uri.parse('https://example.com/'));
+      expect(result.valueOrNull!.imageUrl, 'https://cdn.example.com/a.jpg');
+    });
+
+    test(
+      'a page whose only content was an unsafe image is unavailable',
+      () async {
+        final result = await fetcherFor(
+          (_) => htmlResponse(
+            '<html><head><meta property="og:image" '
+            'content="http://localhost/x.png"></head></html>',
+          ),
+        ).fetch(Uri.parse('https://example.com/'));
+        expectUnavailable(result);
+      },
+    );
+  });
+
   test('never throws for unexpected failures', () async {
     final client = MockClient((_) async => throw StateError('unexpected'));
-    final result = await HttpMetadataFetcher(client)
-        .fetch(Uri.parse('https://example.com/'));
+    final result = await HttpMetadataFetcher(
+      client,
+      resolver: publicResolver,
+    ).fetch(Uri.parse('https://example.com/'));
     expectUnavailable(result);
   });
 }

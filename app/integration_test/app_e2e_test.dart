@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import 'package:bookmarks_data/bookmarks_data.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:features_auth/features_auth.dart' show SignInScreen;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -358,21 +359,37 @@ void main() {
     'unsynced item waits for its owner',
     (tester) async {
       await start(tester);
+      final firestore = FirebaseFirestore.instance;
+      addTearDown(firestore.enableNetwork);
       final alice = await h.createUser('alice');
       final bob = await h.createUser('bob');
       const url = 'https://e2e-unsynced.example.org/offline-save';
+      const offlineAdd = 'https://e2e-unsynced.example.org/offline-add';
       const aliceOwn = 'https://e2e-unsynced.example.org/alice-synced';
       h.web.pages[url] = CannedPage(title: 'Saved Offline', description: 'd');
+      h.web.pages[offlineAdd] = CannedPage(title: 'Added Offline');
       h.web.pages[aliceOwn] = CannedPage(title: 'Alice Synced');
 
       await h.signInViaUi(tester, alice);
       await h.addViaUi(tester, aliceOwn);
       await waitFor(tester, find.text('Alice Synced'));
       await waitForAbsent(tester, find.text('Add link'));
+      await eventually(
+        tester,
+        () => h.rest.bookmark(alice.uid, idFor(aliceOwn)),
+        reason: "Alice's own link never reached Firestore",
+      );
 
-      // The iOS share extension could not reach Firestore and left the link
-      // in the App Group inbox, tagged with Alice's uid (design 6.4). The
-      // native side of that channel is simulated; it drains exactly once.
+      // The server becomes unreachable: a save made now exists only in
+      // Firestore's local cache (a pending write).
+      await firestore.disableNetwork();
+      await h.addViaUi(tester, offlineAdd);
+      await waitFor(tester, find.text('Added Offline'));
+      await waitForAbsent(tester, find.text('Add link'));
+
+      // The iOS share extension could not reach Firestore and left a link in
+      // the App Group inbox, tagged with Alice's uid (design 6.4). The
+      // native side of the two-phase drain is simulated; it delivers once.
       var inbox = <Map<String, Object?>>[
         {
           'url': url,
@@ -380,57 +397,95 @@ void main() {
           'uid': alice.uid,
         },
       ];
+      final committed = <String>[];
       const channel = MethodChannel(
         SharedPreferencesPendingQueue.inboxChannelName,
       );
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method != 'drain') return null;
-        final drained = inbox;
-        inbox = [];
-        return drained;
+        switch (call.method) {
+          case 'drainBegin':
+            final items = inbox;
+            inbox = [];
+            return {'token': 't${committed.length}', 'items': items};
+          case 'drainCommit':
+            committed.add((call.arguments as Map)['token'] as String);
+            return null;
+        }
+        return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+      // The warning counts the real unsynced items: the pending write plus
+      // the drained inbox link.
       await h.tapSignOut(tester);
-      await waitFor(tester, find.text('Unsynced links'));
+      await waitFor(
+        tester,
+        find.text('Unsynced links'),
+        timeout: const Duration(seconds: 40),
+      );
       expect(
-        find.textContaining("1 saved link hasn't synced yet"),
+        find.textContaining("2 saved links haven't synced yet"),
         findsOneWidget,
       );
       expect(
         find.textContaining('Your synced links stay in your account'),
         findsOneWidget,
       );
+      expect(committed, isNotEmpty, reason: 'inbox drain was committed');
       await tapWhenReady(tester, find.text('Sign out anyway'));
       await h.waitForGuest(tester);
 
-      // Back in guest mode: the empty local list, not Alice's data.
+      // Back in guest mode: the empty local list, not Alice's data. The
+      // guest list may need a moment to load after the cache clear.
+      await waitFor(tester, find.text(_emptyTitle));
       expect(find.text(_emptyTitle), findsOneWidget);
       expect(find.text('Alice Synced'), findsNothing);
+      expect(find.text('Added Offline'), findsNothing);
       expect(find.byType(SignInScreen), findsNothing);
       expect(await h.localBookmarks(), isEmpty);
-      expect(await h.queue.countFor(alice.uid), 1);
+      // The pending write was copied into the queue, tagged to Alice,
+      // before the cache (and with it the pending write) was cleared.
+      final queued = {
+        for (final e in await h.queue.entriesFor(alice.uid))
+          if (e.uid == alice.uid) e.url,
+      };
+      expect(queued, {url, offlineAdd});
+      expect(await h.queue.countFor(alice.uid), 2);
       expect((await h.rest.bookmarksOf(alice.uid)).keys, [idFor(aliceOwn)]);
 
       // Bob signs in on the same device: nothing of Alice's reaches him.
       await h.signInViaUi(tester, bob);
+      await firestore.enableNetwork();
       await waitFor(tester, find.text(_emptyTitle));
       await pumpFor(tester, const Duration(seconds: 3));
       expect(find.text('Saved Offline'), findsNothing);
+      expect(find.text('Added Offline'), findsNothing);
       expect(find.text('Alice Synced'), findsNothing);
       expect(await h.rest.bookmarksOf(bob.uid), isEmpty);
-      expect(await h.queue.countFor(alice.uid), 1);
+      expect(await h.queue.countFor(alice.uid), 2);
+      expect((await h.rest.bookmarksOf(alice.uid)).keys, [
+        idFor(aliceOwn),
+      ], reason: 'the cleared pending write must not resurface by itself');
 
       await h.tapSignOut(tester);
       await h.waitForGuest(tester);
       expect(find.text('Unsynced links'), findsNothing);
 
-      // Alice signs back in: her link is flushed into her account.
+      // Alice signs back in: both links are flushed into her account.
       await h.signInViaUi(tester, alice);
       await waitFor(tester, find.text('Saved Offline'));
+      await waitFor(tester, find.text('Added Offline'));
+      await eventually(tester, () async {
+        final docs = await h.rest.bookmarksOf(alice.uid);
+        return docs.length == 3 ? docs : null;
+      }, reason: "Alice's queued links never reached Firestore");
       final docs = await h.rest.bookmarksOf(alice.uid);
-      expect(docs.keys.toSet(), {idFor(url), idFor(aliceOwn)});
+      expect(docs.keys.toSet(), {
+        idFor(url),
+        idFor(offlineAdd),
+        idFor(aliceOwn),
+      });
       expect(docs[idFor(url)]!['savedFrom'], 'share');
       expect(await h.rest.bookmarksOf(bob.uid), isEmpty);
       expect(await h.queue.countFor(alice.uid), 0);

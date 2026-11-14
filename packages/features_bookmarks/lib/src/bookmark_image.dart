@@ -20,6 +20,37 @@ final bookmarkImageBuilderProvider = Provider<BookmarkImageBuilder>(
       ),
 );
 
+/// Whether a stored preview-image URL may be loaded: https only, and never a
+/// local-network target. This is the cheap host-literal check; names that
+/// merely resolve to private addresses are screened when the metadata is
+/// fetched (a device cannot see DNS answers here). Any IP literal (IPv6, or
+/// numeric/shorthand IPv4 such as `2130706433`) is refused, as are
+/// `localhost`, `.local`, `.localhost` and `.internal` names.
+bool isSafeImageUrl(String raw) {
+  final Uri uri;
+  try {
+    uri = Uri.parse(raw.trim());
+  } on FormatException {
+    return false;
+  }
+  if (uri.scheme != 'https') return false;
+  var host = uri.host.toLowerCase();
+  if (host.endsWith('.')) host = host.substring(0, host.length - 1);
+  if (host.isEmpty || host.contains(':')) return false;
+  if (host == 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')) {
+    return false;
+  }
+  return !_numericHost.hasMatch(host);
+}
+
+final RegExp _numericHost = RegExp(
+  r'^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*$',
+  caseSensitive: false,
+);
+
 IconData sourceIcon(BookmarkSource source) => switch (source) {
   BookmarkSource.youtube => Icons.play_circle_outline,
   BookmarkSource.reddit => Icons.forum_outlined,
@@ -60,7 +91,7 @@ class BookmarkImage extends ConsumerWidget {
         borderRadius: BorderRadius.circular(12),
         child: SizedBox.square(
           dimension: size,
-          child: url == null || url.isEmpty
+          child: url == null || url.isEmpty || !isSafeImageUrl(url)
               ? placeholder
               : ref.watch(bookmarkImageBuilderProvider)(
                   context,

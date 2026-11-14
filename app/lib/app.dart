@@ -56,7 +56,10 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     final deps = widget.deps;
-    _session = SessionState(deps.authRepository, onSignedOut: _clearLocalCache);
+    _session = SessionState(
+      deps.authRepository,
+      onSignedOut: () => unawaited(_explainGuestLeftovers()),
+    );
     _coordinator = ShareCoordinator(
       queue: deps.pendingQueue,
       onEvent: _showEvent,
@@ -86,10 +89,30 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
     }
   }
 
-  /// After sign-out the next user on this device must not see cached data
-  /// (design 6.3). Best effort: sign-out already succeeded.
-  void _clearLocalCache() {
-    unawaited(widget.deps.clearLocalCache().catchError((Object _) {}));
+  /// After any sign-out the guest list is the device's guest store. Links
+  /// that never reached an account (a failed or refused upload) are still
+  /// there: they stay the guest's own and upload into whichever account
+  /// signs in next (design 6.10), so say so instead of letting them appear
+  /// unexplained. The account's cache is not touched here; only a sign-out
+  /// the user confirmed clears it (SignOutSafely).
+  Future<void> _explainGuestLeftovers() async {
+    final local = widget.deps.localBookmarkRepository;
+    var count = 0;
+    Object? cursor;
+    do {
+      final page = (await local.fetchPage(cursor: cursor)).valueOrNull;
+      if (page == null) return;
+      count += page.items.length;
+      cursor = page.nextCursor;
+    } while (cursor != null);
+    if (count == 0 || !mounted) return;
+    _showMessage(
+      count == 1
+          ? "1 link on this device isn't in your account yet. It will be "
+                'added to the next account you sign in with.'
+          : "$count links on this device aren't in your account yet. They "
+                'will be added to the next account you sign in with.',
+    );
   }
 
   void _showEvent(ShareEvent event) {

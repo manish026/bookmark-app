@@ -196,6 +196,28 @@ void main() {
       expect(queue.entries.single.uid, 'u1');
       expect(events.single, isA<ShareDeferred>());
     });
+
+    test('reports ShareFailed, not a retry promise, when queueing also '
+        'fails', () async {
+      final failing = _FailingQueue();
+      coordinator.dispose();
+      coordinator = ShareCoordinator(
+        queue: failing,
+        onEvent: events.add,
+        now: () => DateTime.utc(2026, 11, 14),
+      );
+      await coordinator.attachSession('u1', save());
+      events.clear();
+      repo.upsertFailure = const Unknown('boom');
+
+      await coordinator.onShare('https://example.com/a');
+
+      expect(events.whereType<ShareDeferred>(), isEmpty);
+      final failed = events.single as ShareFailed;
+      expect(failed.failure, isA<Unknown>());
+      expect(failed.failure.toString(), contains('disk full'));
+      expect(failing.entries, isEmpty);
+    });
   });
 
   group('flush', () {
@@ -288,4 +310,11 @@ void main() {
       expect(repo.snapshot, hasLength(1));
     });
   });
+}
+
+/// A queue that cannot persist anything.
+class _FailingQueue extends InMemoryPendingQueue {
+  @override
+  Future<void> enqueue(PendingShare share) async =>
+      throw StateError('disk full');
 }

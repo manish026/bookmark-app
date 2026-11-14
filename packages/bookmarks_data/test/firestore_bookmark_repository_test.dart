@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:bookmarks_data/bookmarks_data.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:bookmarks_domain/testing.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:core/core.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
@@ -21,6 +22,14 @@ class _MockDoc extends Mock
 
 class _MockSnap extends Mock
     implements DocumentSnapshot<Map<String, dynamic>> {}
+
+class _MockQuerySnap extends Mock
+    implements QuerySnapshot<Map<String, dynamic>> {}
+
+class _MockQueryDoc extends Mock
+    implements QueryDocumentSnapshot<Map<String, dynamic>> {}
+
+class _MockMetadata extends Mock implements SnapshotMetadata {}
 
 Bookmark _bm(
   String id, {
@@ -57,6 +66,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(const GetOptions());
     registerFallbackValue(<String, Object?>{});
+    registerFallbackValue(SetOptions(merge: true));
   });
 
   test(
@@ -297,13 +307,13 @@ void main() {
       () async {
         final missing = _MockSnap();
         when(() => missing.exists).thenReturn(false);
-        var calls = 0;
+        var serverReads = 0;
         when(() => doc.get(any())).thenAnswer((inv) {
-          calls++;
           final options = inv.positionalArguments.isEmpty
               ? null
               : inv.positionalArguments.first as GetOptions?;
           if (options?.source == Source.cache) return Future.value(missing);
+          serverReads++;
           return Future.error(ex('unavailable'));
         });
         when(() => doc.set(any(), any()))
@@ -312,9 +322,227 @@ void main() {
         final b = _bm('a', createdAt: t0);
         final r = await mockRepo().upsert(b);
         expect(r.valueOrNull, b);
-        expect(calls, 2);
+        expect(serverReads, 0);
       },
     );
+
+    group('saves never wait on the server', () {
+      late int serverReads;
+
+      /// Serves [cached] for cache reads (null = not cached) and [server]
+      /// for server reads (null = never answers, as on a flaky network).
+      void reads({
+        DocumentSnapshot<Map<String, dynamic>>? cached,
+        DocumentSnapshot<Map<String, dynamic>>? server,
+      }) {
+        serverReads = 0;
+        when(() => doc.get(any())).thenAnswer((inv) {
+          final options = inv.positionalArguments.isEmpty
+              ? null
+              : inv.positionalArguments.first as GetOptions?;
+          if (options?.source == Source.cache) {
+            return cached == null
+                ? Future.error(ex('unavailable'))
+                : Future.value(cached);
+          }
+          serverReads++;
+          return server == null
+              ? Completer<DocumentSnapshot<Map<String, dynamic>>>().future
+              : Future.value(server);
+        });
+      }
+
+      _MockSnap stored({String? title, String? description}) {
+        final s = _MockSnap();
+        when(() => s.exists).thenReturn(true);
+        when(() => s.id).thenReturn('a');
+        when(s.data).thenReturn(
+          BookmarkMapper.toMap(
+            _bm(
+              'a',
+              createdAt: t0,
+              title: title,
+            ).copyWith(description: description),
+          ),
+        );
+        return s;
+      }
+
+      test('an uncached new save is written at once', () async {
+        reads();
+        when(() => doc.set(any(), any()))
+            .thenAnswer((_) => Completer<void>().future);
+        final b = _bm('a', createdAt: t0);
+        final r = await mockRepo()
+            .upsert(b)
+            .timeout(const Duration(seconds: 1));
+        expect(r.valueOrNull, b);
+        expect(serverReads, 0);
+      });
+
+      test('a cached duplicate only bumps updatedAt', () async {
+        reads(cached: stored(title: 'Filled'));
+        when(() => doc.update(any())).thenAnswer((_) async {});
+        final r = await mockRepo()
+            .upsert(_bm('a', createdAt: clock))
+            .timeout(const Duration(seconds: 1));
+        final b = r.valueOrNull!;
+        expect(b.createdAt, t0);
+        expect(b.title, 'Filled');
+        expect(b.updatedAt, clock);
+        expect(serverReads, 0);
+        verifyNever(() => doc.set(any(), any()));
+        final update =
+            verify(() => doc.update(captureAny())).captured.single as Map;
+        expect(update.keys, ['updatedAt']);
+      });
+
+      test('an uncached duplicate the server refuses to overwrite keeps its '
+          'createdAt and metadata and only bumps updatedAt', () async {
+        reads(server: stored(title: 'Server Title'));
+        // The rules refuse a create over an existing document (its createdAt
+        // differs), so the stored document is left as it was.
+        when(() => doc.set(any(), any()))
+            .thenAnswer((_) => Future.error(ex('permission-denied')));
+        when(() => doc.update(any())).thenAnswer((_) async {});
+        final r = await mockRepo().upsert(_bm('a', createdAt: clock));
+        final b = r.valueOrNull!;
+        expect(b.createdAt, t0);
+        expect(b.title, 'Server Title');
+        expect(b.updatedAt, clock);
+        final update =
+            verify(() => doc.update(captureAny())).captured.single as Map;
+        expect(update.keys, ['updatedAt']);
+      });
+
+      test('a new save never overwrites fields it does not know', () async {
+        reads();
+        when(() => doc.set(any(), any())).thenAnswer((_) async {});
+        await mockRepo().upsert(_bm('a', createdAt: t0));
+        final captured = verify(() => doc.set(captureAny(), captureAny()))
+            .captured;
+        expect((captured.first as Map).containsKey('title'), isFalse);
+        expect((captured.last as SetOptions).merge, isTrue);
+      });
+
+      test('applyMetadata fills null fields from the cached copy', () async {
+        reads(cached: stored(title: 'Keep'));
+        when(() => doc.update(any())).thenAnswer((_) async {});
+        final r = await mockRepo()
+            .applyMetadata(
+              id: 'a',
+              patch: const MetadataPatch(
+                status: MetadataStatus.complete,
+                attempts: 1,
+                title: 'Overwrite?',
+                description: 'Desc',
+              ),
+            )
+            .timeout(const Duration(seconds: 1));
+        expect(r.isOk, isTrue);
+        expect(serverReads, 0);
+        final update =
+            verify(() => doc.update(captureAny())).captured.single as Map;
+        expect(update.containsKey('title'), isFalse);
+        expect(update['description'], 'Desc');
+      });
+
+      test('applyMetadata asks the server only when not cached', () async {
+        reads(server: stored(description: 'Server'));
+        when(() => doc.update(any())).thenAnswer((_) async {});
+        final r = await mockRepo().applyMetadata(
+          id: 'a',
+          patch: const MetadataPatch(
+            status: MetadataStatus.complete,
+            attempts: 1,
+            title: 'T',
+            description: 'Other',
+          ),
+        );
+        expect(r.isOk, isTrue);
+        expect(serverReads, 1);
+        final update =
+            verify(() => doc.update(captureAny())).captured.single as Map;
+        expect(update['title'], 'T');
+        expect(update.containsKey('description'), isFalse);
+      });
+    });
+
+    group('unsynced saves', () {
+      _MockQueryDoc qdoc(String id, {required bool pending}) {
+        final d = _MockQueryDoc();
+        final meta = _MockMetadata();
+        when(() => meta.hasPendingWrites).thenReturn(pending);
+        when(() => d.metadata).thenReturn(meta);
+        when(() => d.id).thenReturn(id);
+        when(d.data).thenReturn({
+          ...BookmarkMapper.toMap(_bm(id, createdAt: t0)),
+          'savedFrom': 'share',
+        });
+        return d;
+      }
+
+      void cacheHolds(List<_MockQueryDoc> docs) {
+        final snap = _MockQuerySnap();
+        when(() => snap.docs).thenReturn(docs);
+        when(() => col.get(any())).thenAnswer((inv) async {
+          final options = inv.positionalArguments.first as GetOptions?;
+          if (options?.source != Source.cache) {
+            throw StateError('unsynced saves must come from the cache only');
+          }
+          return snap;
+        });
+      }
+
+      test('countUnsynced counts cached docs with pending writes', () async {
+        cacheHolds([
+          qdoc('a', pending: true),
+          qdoc('b', pending: false),
+          qdoc('c', pending: true),
+        ]);
+        expect((await mockRepo().countUnsynced()).valueOrNull, 2);
+      });
+
+      test('exportUnsyncedToQueue queues only pending docs, tagged', () async {
+        cacheHolds([qdoc('a', pending: true), qdoc('b', pending: false)]);
+        final queue = InMemoryPendingQueue();
+        final r = await mockRepo().exportUnsyncedToQueue(queue, uid: 'u1');
+        expect(r.valueOrNull, 1);
+        final entry = queue.entries.single;
+        expect(entry.url, 'https://example.com/a');
+        expect(entry.uid, 'u1');
+        expect(entry.savedFrom, SavedFrom.share);
+      });
+
+      test('a failed cache read is an error and queues nothing', () async {
+        when(() => col.get(any()))
+            .thenAnswer((_) => Future.error(ex('unavailable')));
+        final queue = InMemoryPendingQueue();
+        final r = await mockRepo().exportUnsyncedToQueue(queue, uid: 'u1');
+        expect(r.failureOrNull, isA<Offline>());
+        expect(queue.entries, isEmpty);
+        expect((await mockRepo().countUnsynced()).isOk, isFalse);
+      });
+    });
+
+    test('a write the server rejects after the grace makes the next '
+        'waitForPendingWrites fail once', () async {
+      final missing = _MockSnap();
+      when(() => missing.exists).thenReturn(false);
+      when(() => doc.get(any())).thenAnswer((_) async => missing);
+      final rejected = Completer<void>();
+      when(() => doc.set(any(), any())).thenAnswer((_) => rejected.future);
+      final repo = mockRepo(grace: const Duration(milliseconds: 10));
+      final r = await repo.upsert(_bm('a', createdAt: t0));
+      expect(r.isOk, isTrue);
+
+      rejected.completeError(ex('permission-denied'));
+      // Firestore resolves waitForPendingWrites even for rejected writes.
+      when(() => fs.waitForPendingWrites()).thenAnswer((_) async {});
+      final first = await repo.waitForPendingWrites();
+      expect(first.failureOrNull, isA<PermissionDenied>());
+      expect((await repo.waitForPendingWrites()).isOk, isTrue);
+    });
 
     test('a quick server rejection on write is reported', () async {
       final missing = _MockSnap();
@@ -322,6 +550,8 @@ void main() {
       when(() => doc.get(any())).thenAnswer((_) => Future.value(missing));
       when(() => doc.get()).thenAnswer((_) => Future.value(missing));
       when(() => doc.set(any()))
+          .thenAnswer((_) => Future.error(ex('permission-denied')));
+      when(() => doc.set(any(), any()))
           .thenAnswer((_) => Future.error(ex('permission-denied')));
       final r = await mockRepo().upsert(_bm('a', createdAt: t0));
       expect(r.failureOrNull, isA<PermissionDenied>());

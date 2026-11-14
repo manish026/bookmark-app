@@ -6,6 +6,7 @@ final class UrlNormalizerTests: XCTestCase {
     private struct FixtureCase: Decodable {
         let input: String
         let expected: String?
+        let id: String?
     }
 
     static let fixtureURL = URL(fileURLWithPath: #filePath)
@@ -21,8 +22,49 @@ final class UrlNormalizerTests: XCTestCase {
         let cases = try JSONDecoder().decode([FixtureCase].self, from: data)
         XCTAssertGreaterThan(cases.count, 20, "fixture unexpectedly small")
         for c in cases {
-            XCTAssertEqual(UrlNormalizer.normalize(c.input), c.expected, "input: \(c.input.debugDescription)")
+            let actual = UrlNormalizer.normalize(c.input)
+            // Compare bytes: Swift String == uses canonical equivalence.
+            XCTAssertEqual(actual.map { Array($0.utf8) }, c.expected.map { Array($0.utf8) },
+                           "input: \(c.input.debugDescription)")
+            if let expected = c.expected {
+                XCTAssertEqual(BookmarkId.sha256Hex(expected), c.id, "id of \(expected.debugDescription)")
+                XCTAssertEqual(actual.map(BookmarkId.sha256Hex), c.id, "id for input \(c.input.debugDescription)")
+            } else {
+                XCTAssertNil(c.id, "invalid row must not carry an id: \(c.input.debugDescription)")
+            }
         }
+    }
+
+    func testSharedFixtureIsIdempotentAndAsciiWithinLimit() throws {
+        let cases = try JSONDecoder().decode([FixtureCase].self, from: Data(contentsOf: Self.fixtureURL))
+        for case let expected? in cases.map(\.expected) {
+            XCTAssertEqual(UrlNormalizer.normalize(expected).map { Array($0.utf8) }, Array(expected.utf8))
+            XCTAssertTrue(expected.utf8.allSatisfy { $0 > 0x20 && $0 < 0x7F })
+            XCTAssertLessThanOrEqual(expected.utf16.count, UrlNormalizer.maxLength)
+        }
+    }
+
+    func testLengthLimitCountsUtf16Units() {
+        XCTAssertEqual(UrlNormalizer.maxLength, 2048)
+        let base = "https://example.com/"
+        XCTAssertNotNil(UrlNormalizer.normalize(base + String(repeating: "a", count: 2028)))
+        XCTAssertNil(UrlNormalizer.normalize(base + String(repeating: "a", count: 2029)))
+        // 1036 scalars but 2050 UTF-16 units: rejected (stricter than code points).
+        XCTAssertNil(UrlNormalizer.normalize("https://example.com/a#" + String(repeating: "\u{1F44D}", count: 1014)))
+    }
+
+    func testDelimiterFollowedByCombiningMarkIsFound() {
+        XCTAssertEqual(UrlNormalizer.normalize("https://example.com/a#\u{301}b"), "https://example.com/a")
+        XCTAssertNil(UrlNormalizer.normalize("https://user@\u{301}example.com/"))
+    }
+
+    func testHostLowercasingIsAsciiOnly() {
+        XCTAssertEqual(UrlNormalizer.normalize("https://\u{130}X.example/"), "https://%C4%B0x.example/")
+    }
+
+    func testTrimmedMatchesDartTrimSet() {
+        XCTAssertEqual(UrlNormalizer.trimmed("\u{FEFF}\u{3000} https://a.example/\u{A0}\n"), "https://a.example/")
+        XCTAssertEqual(UrlNormalizer.trimmed("\u{301}https://a.example/"), "\u{301}https://a.example/")
     }
 
     func testTrimsByteOrderMarkLikeDart() {

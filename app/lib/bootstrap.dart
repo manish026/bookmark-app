@@ -10,13 +10,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:metadata/metadata.dart';
 
 /// Initialises Firebase with [options]. Injectable so tests never touch
 /// real Firebase.
 typedef FirebaseInitializer = Future<void> Function(FirebaseOptions options);
+
+/// Joins the shared iOS/macOS keychain access group. Injectable so tests can
+/// simulate a wrong team id or missing entitlement.
+typedef KeychainConfigurer = Future<void> Function(String group);
 
 Future<void> _initializeFirebase(FirebaseOptions options) async {
   await Firebase.initializeApp(options: options);
@@ -30,12 +33,24 @@ Future<void> _initializeFirebase(FirebaseOptions options) async {
 Future<AppDependencies> bootstrap({
   AppConfig config = const AppConfig.fromEnvironment(),
   FirebaseInitializer initializeFirebase = _initializeFirebase,
+  KeychainConfigurer configureKeychain = configureSharedKeychain,
 }) async {
   await initializeFirebase(AppFirebaseOptions.current);
 
   final keychainGroup = config.keychainGroup;
   if (keychainGroup != null && keychainGroup.isNotEmpty) {
-    await configureSharedKeychain(keychainGroup);
+    try {
+      await configureKeychain(keychainGroup);
+    } on Object catch (error) {
+      // A wrong team id or missing entitlement must not take guests down with
+      // it: the app starts, just without the session shared with the share
+      // extension.
+      debugPrint(
+        'Shared keychain "$keychainGroup" could not be configured '
+        '($error); continuing without a shared session. Check the keychain '
+        'access group entitlement and the team id.',
+      );
+    }
   }
 
   final firestore = FirebaseFirestore.instance;
@@ -62,7 +77,7 @@ Future<AppDependencies> bootstrap({
             ),
     ),
     pendingQueue: SharedPreferencesPendingQueue(),
-    nativeMetadataFetcher: () => HttpMetadataFetcher(http.Client()),
+    nativeMetadataFetcher: () => HttpMetadataFetcher(createSafeHttpClient()),
     bookmarkRepositoryFactory: (uid) =>
         FirestoreBookmarkRepository(firestore, uid),
     shareIntake: PlatformShareIntake.new,
@@ -79,11 +94,13 @@ Future<AppDependencies> bootstrap({
 Future<Widget> bootstrapApp({
   AppConfig config = const AppConfig.fromEnvironment(),
   FirebaseInitializer initializeFirebase = _initializeFirebase,
+  KeychainConfigurer configureKeychain = configureSharedKeychain,
 }) async {
   try {
     final deps = await bootstrap(
       config: config,
       initializeFirebase: initializeFirebase,
+      configureKeychain: configureKeychain,
     );
     return BookmarkApp(deps: deps);
   } on Object catch (error) {

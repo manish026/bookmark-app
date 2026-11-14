@@ -20,7 +20,9 @@ final class SharedPreferencesPromptStateStore implements PromptStateStore {
   @override
   Future<SignInPromptState> load() async {
     try {
-      final raw = (await _prefs).getString(storageKey);
+      final prefs = await _prefs;
+      await prefs.reload();
+      final raw = prefs.getString(storageKey);
       if (raw == null) return const SignInPromptState();
       final decoded = jsonDecode(raw);
       return decoded is Map<String, Object?>

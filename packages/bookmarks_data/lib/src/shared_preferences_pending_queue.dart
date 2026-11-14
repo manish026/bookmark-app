@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,7 +37,10 @@ final class SharedPreferencesPendingQueue implements PendingQueue {
       _preferences ?? SharedPreferences.getInstance();
 
   Future<List<PendingShare>> _read() async {
-    final raw = (await _prefs).getString(storageKey);
+    final prefs = await _prefs;
+    // Fresh read: another instance or browser tab may have written since.
+    await prefs.reload();
+    final raw = prefs.getString(storageKey);
     if (raw == null) return [];
     final Object? decoded;
     try {
@@ -108,33 +112,64 @@ final class SharedPreferencesPendingQueue implements PendingQueue {
     if (kept.length != entries.length) await _write(kept);
   });
 
+  /// Two-phase drain: `drainBegin` returns `{token, items}`; every item is
+  /// enqueued first and only then `drainCommit` acknowledges the token. If an
+  /// enqueue throws nothing is committed, so the native side re-delivers the
+  /// items on the next drain (enqueue dedupes url+uid, making that harmless).
   @override
   Future<void> drainNativeInbox({String? uid}) async {
-    final List<Object?>? items;
+    final Object? begin;
     try {
-      items = await _channel.invokeListMethod<Object?>('drain');
+      begin = await _channel.invokeMethod<Object?>('drainBegin');
     } on MissingPluginException {
       return;
     } on PlatformException {
       return;
     }
-    for (final item in items ?? const <Object?>[]) {
-      if (item is! Map<Object?, Object?>) continue;
-      final url = item['url'];
-      if (url is! String) continue;
-      final at = item['queuedAt'];
-      final itemUid = item['uid'];
-      await enqueue(
-        PendingShare(
-          url: url,
-          savedFrom: SavedFrom.share,
-          queuedAt: DateTime.fromMillisecondsSinceEpoch(
-            at is num ? at.toInt() : DateTime.now().millisecondsSinceEpoch,
-            isUtc: true,
-          ),
-          uid: itemUid is String ? itemUid : uid,
-        ),
-      );
+    if (begin is! Map<Object?, Object?>) return;
+    final token = begin['token'];
+    final items = begin['items'];
+    if (token is! String || items is! List<Object?>) return;
+
+    var skipped = 0;
+    try {
+      for (final item in items) {
+        final share = _fromNative(item, uid);
+        if (share == null) {
+          skipped++;
+          continue;
+        }
+        await enqueue(share);
+      }
+    } on Object catch (e, s) {
+      debugPrint('Inbox drain: enqueue failed, not committing: $e\n$s');
+      return;
     }
+    if (skipped > 0)
+      debugPrint('Inbox drain: skipped $skipped malformed items');
+    try {
+      await _channel.invokeMethod<void>('drainCommit', {'token': token});
+    } on MissingPluginException {
+      return;
+    } on PlatformException catch (e) {
+      debugPrint('Inbox drain: commit failed (will re-deliver): $e');
+    }
+  }
+
+  static PendingShare? _fromNative(Object? item, String? uid) {
+    if (item is! Map<Object?, Object?>) return null;
+    final url = item['url'];
+    if (url is! String) return null;
+    final at = item['queuedAt'];
+    final itemUid = item['uid'];
+    return PendingShare(
+      url: url,
+      savedFrom: SavedFrom.share,
+      queuedAt: DateTime.fromMillisecondsSinceEpoch(
+        at is num ? at.toInt() : DateTime.now().millisecondsSinceEpoch,
+        isUtc: true,
+      ),
+      uid: itemUid is String ? itemUid : uid,
+    );
   }
 }

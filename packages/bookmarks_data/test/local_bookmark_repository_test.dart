@@ -333,4 +333,98 @@ void main() {
     expect(items.map((b) => b.id).toSet(), {'a', 'c'});
     expect(items.firstWhere((b) => b.id == 'a').title, 'T');
   });
+
+  group('two instances over one store (stale tabs)', () {
+    Future<LocalBookmarkRepository> tab() async {
+      final r = LocalBookmarkRepository(
+        preferences: await SharedPreferences.getInstance(),
+        now: () => clock,
+      );
+      SharedPreferences.resetStatic();
+      return r;
+    }
+
+    test('both tabs saves are persisted', () async {
+      final a = await tab();
+      final b = await tab();
+      await a.upsert(_bm('x', createdAt: t0));
+      await b.upsert(_bm('y', createdAt: t0.add(const Duration(hours: 1))));
+      expect((await all(LocalBookmarkRepository())).map((e) => e.id), [
+        'y',
+        'x',
+      ]);
+      expect((await all(a)).map((e) => e.id), ['y', 'x']);
+    });
+
+    test('a delete in one tab is not resurrected by a stale tab', () async {
+      final a = await tab();
+      final b = await tab();
+      await a.upsert(_bm('x', createdAt: t0));
+      await b.upsert(_bm('y', createdAt: t0));
+      await b.delete('x');
+      await a.upsert(_bm('z', createdAt: t0));
+      expect((await all(b)).map((e) => e.id).toSet(), {'y', 'z'});
+      expect((await all(LocalBookmarkRepository())).map((e) => e.id).toSet(), {
+        'y',
+        'z',
+      });
+    });
+
+    test('upsert keeps the other tab createdAt and filled fields', () async {
+      final a = await tab();
+      final b = await tab();
+      await a.upsert(_bm('x', createdAt: t0, title: 'Filled'));
+      final stored = (await b.upsert(
+        _bm('x', createdAt: t0.add(const Duration(days: 1)), title: 'New'),
+      )).valueOrNull!;
+      expect(stored.createdAt, t0);
+      expect(stored.title, 'Filled');
+    });
+
+    test('applyMetadata from a stale tab sees the other tab item', () async {
+      final a = await tab();
+      final b = await tab();
+      await a.upsert(_bm('x', createdAt: t0));
+      final r = await b.applyMetadata(
+        id: 'x',
+        patch: const MetadataPatch(
+          status: MetadataStatus.complete,
+          attempts: 1,
+          title: 'T',
+        ),
+      );
+      expect(r.isOk, isTrue);
+      expect((await all(a)).single.title, 'T');
+    });
+
+    test('watchers re-emit including the other tab writes', () async {
+      final a = await tab();
+      final b = await tab();
+      final emissions = <List<String>>[];
+      final sub = a.watchBookmarks().listen(
+        (l) => emissions.add([for (final e in l) e.id]),
+      );
+      await Future<void>.delayed(Duration.zero);
+      await b.upsert(_bm('y', createdAt: t0));
+      await a.upsert(_bm('x', createdAt: t0.add(const Duration(hours: 1))));
+      await Future<void>.delayed(Duration.zero);
+      expect(emissions.last, ['x', 'y']);
+      await sub.cancel();
+    });
+
+    test('concurrent calls on each instance stay serialised', () async {
+      final a = await tab();
+      final b = await tab();
+      await Future.wait([
+        for (var i = 0; i < 10; i++)
+          a.upsert(_bm('a$i', createdAt: t0.add(Duration(minutes: i)))),
+      ]);
+      await Future.wait([
+        for (var i = 0; i < 10; i++)
+          b.upsert(_bm('b$i', createdAt: t0.add(Duration(minutes: i)))),
+      ]);
+      expect(await all(a), hasLength(20));
+      expect(await all(b), hasLength(20));
+    });
+  });
 }

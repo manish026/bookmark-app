@@ -22,3 +22,7 @@ http.Response jsonResponse(String body, {int status = 200}) => http.Response(
 /// A redirect response to [location].
 http.Response redirectResponse(String location, {int status = 302}) =>
     http.Response('', status, headers: {'location': location});
+
+/// A resolver that answers every name with a public address, so tests never
+/// touch DNS.
+Future<List<String>> publicResolver(String host) async => ['93.184.216.34'];

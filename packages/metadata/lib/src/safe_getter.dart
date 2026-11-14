@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:metadata/src/host_check.dart';
 import 'package:metadata/src/url_safety.dart';
 
 /// A fetched response body after redirects.
@@ -33,6 +34,8 @@ final class SafeGetter {
     required this.maxBytes,
     required this.maxRedirects,
     required this.userAgent,
+    required this.resolver,
+    this.resolveTimeout = const Duration(seconds: 3),
   });
 
   /// The underlying client.
@@ -50,6 +53,35 @@ final class SafeGetter {
   /// Value of the `User-Agent` header.
   final String userAgent;
 
+  /// Resolves host names for the per-hop safety check.
+  final HostResolver resolver;
+
+  /// Time budget for one name resolution.
+  final Duration resolveTimeout;
+
+  /// Whether [url] may be contacted or referenced: a safe URL whose host (if a
+  /// name) resolves only to public addresses. False on any lookup failure.
+  ///
+  /// This is a pre-check. The connection itself is pinned to a verified
+  /// address only when [client] comes from `createSafeHttpClient`; with any
+  /// other client a rebinding answer between this check and the connect
+  /// remains possible.
+  Future<bool> allows(Uri url) async {
+    if (!isSafeUrl(url)) return false;
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) return false;
+    try {
+      await resolvePublic(
+        url.host,
+        resolver,
+        timeout: remaining < resolveTimeout ? remaining : resolveTimeout,
+      );
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
   /// GETs [url]. Returns null when blocked, not 2xx, too many redirects or
   /// out of time.
   Future<FetchedPage?> get(Uri url, {String accept = _htmlAccept}) async {
@@ -65,7 +97,7 @@ final class SafeGetter {
   Future<FetchedPage?> _follow(Uri start, String accept) async {
     var current = start;
     for (var redirects = 0; ; redirects++) {
-      if (!isSafeUrl(current)) return null;
+      if (!await allows(current)) return null;
       final request = http.Request('GET', current)
         ..followRedirects = false
         ..headers.addAll({

@@ -1,0 +1,353 @@
+// FirestoreBookmarkRepository and SignOutSafely against the Firebase
+// emulators with the real security rules. It lives in the app because a
+// package has no runner for integration tests. Run with
+// tool/data_integration_test.sh (DEVICE=<simulator or emulator id>; on an
+// Android emulator also EMULATOR_HOST=10.0.2.2). macOS debug builds without a
+// team lack the keychain entitlement FirebaseAuth needs (error -34018).
+
+import 'dart:async';
+
+import 'package:bookmarks_data/bookmarks_data.dart';
+import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:bookmarks_domain/testing.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:core/core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+const _host = String.fromEnvironment(
+  'EMULATOR_HOST',
+  defaultValue: 'localhost',
+);
+const _firestorePort = 8080;
+const _authPort = 9099;
+const _password = 'password-123';
+
+/// Well-formed demo options: the iOS/macOS SDK aborts on a malformed app id
+/// or API key, and the emulators accept any.
+FirebaseOptions get _options {
+  final apple =
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+  return FirebaseOptions(
+    apiKey: 'AIzaSyDemoKeyDemoKeyDemoKeyDemoKey00000',
+    appId: '1:000000000000:${apple ? 'ios' : 'android'}:0000000000000000',
+    messagingSenderId: '000000000000',
+    projectId: 'demo-bookmark',
+    iosBundleId: apple ? 'dev.bookmarkinbox.app' : null,
+  );
+}
+
+String _url(String slug) => 'https://example.com/$slug';
+
+/// Document id the rules accept (SHA-256 hex of the normalised URL).
+String _id(String slug) => bookmarkIdFor(_url(slug));
+
+Bookmark _bookmark(String slug, DateTime createdAt, {String? url}) {
+  final u = url ?? _url(slug);
+  return Bookmark(
+    id: bookmarkIdFor(u),
+    url: u,
+    normalizedUrl: u,
+    source: BookmarkSource.web,
+    metadataStatus: MetadataStatus.pending,
+    status: BookmarkStatus.unread,
+    createdAt: createdAt,
+    updatedAt: createdAt,
+    savedFrom: SavedFrom.add,
+  );
+}
+
+/// [AuthRepository] over the emulator's FirebaseAuth (sign-out only).
+class _EmulatorAuth implements AuthRepository {
+  @override
+  AuthState get currentState {
+    final user = FirebaseAuth.instance.currentUser;
+    return user == null ? const SignedOut() : SignedIn(AuthUser(uid: user.uid));
+  }
+
+  @override
+  Stream<AuthState> watchAuthState() =>
+      FirebaseAuth.instance.authStateChanges().map((_) => currentState);
+
+  @override
+  Future<Result<AuthUser>> signInWithGoogle() async =>
+      const Result.err(Unknown('not used'));
+
+  @override
+  Future<Result<void>> signOut() async {
+    await FirebaseAuth.instance.signOut();
+    return const Result.ok(null);
+  }
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  late FirebaseFirestore firestore;
+  late String uid;
+  late FirestoreBookmarkRepository repo;
+  final stamp = DateTime.now().microsecondsSinceEpoch;
+  final email = 'owner-$stamp@example.com';
+
+  Future<void> signInOwner() async {
+    if (FirebaseAuth.instance.currentUser?.uid == uid) return;
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: email,
+      password: _password,
+    );
+  }
+
+  /// Server truth for the owner's bookmarks.
+  Future<Map<String, Map<String, dynamic>>> serverDocs() async {
+    final snap = await firestore
+        .collection('users/$uid/bookmarks')
+        .get(const GetOptions(source: Source.server));
+    return {for (final d in snap.docs) d.id: d.data()};
+  }
+
+  setUpAll(() async {
+    await Firebase.initializeApp(options: _options);
+    await FirebaseAuth.instance.useAuthEmulator(_host, _authPort);
+    firestore = FirebaseFirestore.instance;
+    FirestoreBootstrap.configure(
+      firestore,
+      emulatorHost: _host,
+      emulatorPort: _firestorePort,
+    );
+    final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: email,
+      password: _password,
+    );
+    uid = cred.user!.uid;
+  });
+
+  setUp(() async {
+    await signInOwner();
+    repo = FirestoreBookmarkRepository(firestore, uid);
+  });
+
+  tearDownAll(() async {
+    await FirebaseAuth.instance.signOut();
+  });
+
+  tearDown(() async {
+    await firestore.enableNetwork();
+    await signInOwner();
+    final cleanup = FirestoreBookmarkRepository(firestore, uid);
+    await cleanup.waitForPendingWrites();
+    for (final id in (await serverDocs()).keys) {
+      await cleanup.delete(id);
+    }
+    await cleanup.waitForPendingWrites();
+  });
+
+  testWidgets('upsert, list newest first, dedupe keeps createdAt', (_) async {
+    final t = DateTime.utc(2026, 11, 14, 10);
+    expect((await repo.upsert(_bookmark('old', t))).isOk, isTrue);
+    expect(
+      (await repo.upsert(_bookmark('new', t.add(const Duration(hours: 1)))))
+          .isOk,
+      isTrue,
+    );
+    await repo.upsert(_bookmark('old', t.add(const Duration(days: 1))));
+
+    final page = (await repo.fetchPage()).valueOrNull!;
+    expect(page.items.map((b) => b.id), [_id('new'), _id('old')]);
+    expect(page.items.last.createdAt, t);
+    expect(page.items.last.updatedAt.isAfter(t), isTrue);
+  });
+
+  testWidgets('applyMetadata fills null fields only', (_) async {
+    final t = DateTime.utc(2026, 11, 14, 10);
+    await repo.upsert(_bookmark('m', t));
+    await repo.applyMetadata(
+      id: _id('m'),
+      patch: const MetadataPatch(
+        status: MetadataStatus.partial,
+        attempts: 1,
+        title: 'First',
+      ),
+    );
+    await repo.applyMetadata(
+      id: _id('m'),
+      patch: const MetadataPatch(
+        status: MetadataStatus.complete,
+        attempts: 2,
+        title: 'Second',
+        siteName: 'Site',
+      ),
+    );
+    final b = (await repo.fetchPage()).valueOrNull!.items.single;
+    expect(b.title, 'First');
+    expect(b.siteName, 'Site');
+    expect(b.metadataStatus, MetadataStatus.complete);
+    expect(b.metadataAttempts, 2);
+  });
+
+  testWidgets('delete, restore and pending-write flush', (_) async {
+    final b = _bookmark('r', DateTime.utc(2026, 11, 14, 10));
+    await repo.upsert(b);
+    expect((await repo.delete(b.id)).isOk, isTrue);
+    expect((await repo.delete(b.id)).isOk, isTrue);
+    expect((await repo.restore(b)).isOk, isTrue);
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+    expect((await repo.fetchPage()).valueOrNull!.items.single, b);
+  });
+
+  testWidgets('watchBookmarks emits a local write', (_) async {
+    final stream = repo.watchBookmarks();
+    final expectation = expectLater(
+      stream,
+      emitsThrough(
+        predicate<List<Bookmark>>((l) => l.any((b) => b.id == _id('w'))),
+      ),
+    );
+    await repo.upsert(_bookmark('w', DateTime.utc(2026, 11, 14, 10)));
+    await expectation;
+  });
+
+  testWidgets('security rules: another user is denied', (_) async {
+    await repo.upsert(_bookmark('mine', DateTime.utc(2026, 11, 14, 10)));
+    final intruder = FirestoreBookmarkRepository(firestore, 'someone-else');
+    final read = await intruder.fetchPage();
+    expect(read.failureOrNull, isA<PermissionDenied>());
+    final write = await intruder.upsert(
+      _bookmark('x', DateTime.utc(2026, 11, 14, 10)),
+    );
+    expect(write.failureOrNull, isA<PermissionDenied>());
+  });
+
+  testWidgets('a save while the server is unreachable returns at once', (
+    _,
+  ) async {
+    await firestore.disableNetwork();
+    final watch = Stopwatch()..start();
+    final r = await repo.upsert(_bookmark('fast', DateTime.utc(2026)));
+    watch.stop();
+    expect(r.isOk, isTrue);
+    // At most the local write grace (2s); never a server read.
+    expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+  });
+
+  testWidgets('re-saving a document missing from the local cache keeps the '
+      "server's createdAt and metadata; the cleared instance is reusable", (
+    _,
+  ) async {
+    final t = DateTime.utc(2026, 11, 14, 10);
+    await repo.upsert(_bookmark('uncached', t));
+    await repo.applyMetadata(
+      id: _id('uncached'),
+      patch: const MetadataPatch(
+        status: MetadataStatus.complete,
+        attempts: 1,
+        title: 'Server Title',
+      ),
+    );
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+
+    // Drop the local cache (what a sign-out does), then use the same
+    // instance again.
+    await FirestoreBootstrap.clearLocalCache(firestore);
+    final fresh = FirestoreBookmarkRepository(firestore, uid);
+    final later = t.add(const Duration(days: 2));
+    final r = await fresh.upsert(_bookmark('uncached', later));
+    expect(r.failureOrNull, isNull);
+    expect(r.valueOrNull!.createdAt, t);
+    expect(r.valueOrNull!.title, 'Server Title');
+    expect((await fresh.waitForPendingWrites()).isOk, isTrue);
+
+    final doc = (await serverDocs())[_id('uncached')]!;
+    expect((doc['createdAt'] as Timestamp).toDate().toUtc(), t);
+    expect(doc['title'], 'Server Title');
+    expect((doc['updatedAt'] as Timestamp).toDate().isAfter(t), isTrue);
+  });
+
+  testWidgets('open question (i): Firestore resolves waitForPendingWrites '
+      'for a write the rules rejected; the repository reports it', (_) async {
+    final tooLong = 'https://example.com/${'a' * 2100}';
+    final bad = _bookmark('bad', DateTime.utc(2026), url: tooLong);
+
+    await firestore.disableNetwork();
+    // Offline: the write is queued locally and reported as saved.
+    expect((await repo.upsert(bad)).isOk, isTrue);
+    await firestore.enableNetwork();
+
+    // Firestore itself does not fail: the rejected write counts as done.
+    await firestore.waitForPendingWrites().timeout(const Duration(seconds: 10));
+    expect((await serverDocs()).containsKey(bad.id), isFalse);
+
+    // The repository surfaces the rejection once, so guest migration never
+    // deletes a local copy the server refused.
+    final verdict = await repo.waitForPendingWrites();
+    expect(verdict.failureOrNull, isA<PermissionDenied>());
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+  });
+
+  testWidgets('control: clearing the cache after signing out deletes a save '
+      'that never reached the server', (_) async {
+    await firestore.disableNetwork();
+    expect(
+      (await repo.upsert(_bookmark('lost', DateTime.utc(2026)))).isOk,
+      isTrue,
+    );
+    await FirebaseAuth.instance.signOut();
+    await FirestoreBootstrap.clearLocalCache(firestore);
+
+    await signInOwner();
+    final after = FirestoreBookmarkRepository(firestore, uid);
+    expect((await after.waitForPendingWrites()).isOk, isTrue);
+    expect((await serverDocs()).containsKey(_id('lost')), isFalse);
+  });
+
+  testWidgets('finding 1: an offline save survives a confirmed sign-out in '
+      'the queue and uploads on the next sign-in', (_) async {
+    final queue = InMemoryPendingQueue();
+    final b = _bookmark('offline', DateTime.utc(2026, 11, 14, 9));
+
+    await firestore.disableNetwork();
+    expect((await repo.upsert(b)).isOk, isTrue);
+
+    SignOutSafely signOut(FirestoreBookmarkRepository r) => SignOutSafely(
+      auth: _EmulatorAuth(),
+      queue: queue,
+      repository: r,
+      unsynced: r,
+      clearLocalCache: () => FirestoreBootstrap.clearLocalCache(firestore),
+    );
+
+    final warned = await signOut(repo)(uid: uid);
+    expect(warned.valueOrNull, isA<NeedsConfirmation>());
+    expect((warned.valueOrNull! as NeedsConfirmation).unsyncedCount, 1);
+    expect(FirebaseAuth.instance.currentUser, isNotNull);
+
+    final forced = await signOut(repo)(uid: uid, force: true);
+    expect(forced.valueOrNull, isA<SignedOutCleanly>());
+    expect(FirebaseAuth.instance.currentUser, isNull);
+    final entry = queue.entries.single;
+    expect(entry.url, b.url);
+    expect(entry.uid, uid);
+
+    // Same account signs in again (the cleared instance is fresh and
+    // online): the queue flushes into it.
+    await signInOwner();
+    final again = FirestoreBookmarkRepository(firestore, uid);
+    final flushed = await FlushPendingShares(
+      queue: queue,
+      save: SaveBookmark(
+        repository: again,
+        metadata: FakeMetadataFetcher(),
+        fetchMetadata: false,
+      ),
+    )(uid);
+    expect(flushed.valueOrNull, 1);
+    expect((await again.waitForPendingWrites()).isOk, isTrue);
+    expect(queue.entries, isEmpty);
+    final doc = (await serverDocs())[b.id];
+    expect(doc, isNotNull);
+    expect(doc!['url'], b.url);
+  });
+}

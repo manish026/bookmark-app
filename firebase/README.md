@@ -13,6 +13,30 @@ npm install
 firebase emulators:exec --only firestore --project demo-bookmark "npm test"
 ```
 
+## Run the REST contract test (macOS only)
+
+The Swift share-extension client builds the Firestore REST requests; this test replays
+them against the Auth + Firestore emulators and the real rules. It needs `swift test`
+(Apple toolchain) to generate `native/BookmarkShareCore/Tests/Fixtures/generated/rest_requests.json`,
+so it only runs on macOS:
+
+```sh
+tool/rest_contract_test.sh
+```
+
+## Run the Firestore repository integration test
+
+`app/integration_test/data_firestore_emulator_test.dart` (the `bookmarks_data` repository and
+sign-out against the emulators; it lives in the app because a package has no runner) needs a
+device or simulator (it is a Flutter `integration_test`). Same `DEVICE` / `EMULATOR_HOST` convention as
+`tool/e2e.sh`:
+
+```sh
+DEVICE=emulator-5554 EMULATOR_HOST=10.0.2.2 tool/data_integration_test.sh
+```
+
+CI runs the REST contract test in the macOS job and this one in `e2e-android`, after the e2e flows.
+
 ## Start emulators for the app's integration tests
 
 ```sh

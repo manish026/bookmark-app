@@ -424,6 +424,82 @@ void main() {
       expect(find.text('Added 1 saved link to your account'), findsOneWidget);
     });
 
+    testWidgets('a failed upload retries when the app resumes', (tester) async {
+      h = Harness();
+      await h.localStore.upsert(
+        _bookmark('https://example.com/g1', DateTime.utc(2026)),
+      );
+      h.store.upsertFailure = const Offline();
+      await h.pumpApp(tester);
+      await h.signIn(tester);
+      expect(h.localStore.snapshot, hasLength(1));
+
+      h.store.upsertFailure = null;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await h.settle(tester);
+      expect(h.localStore.snapshot, hasLength(1), reason: 'not while paused');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await h.settle(tester);
+
+      expect(h.localStore.snapshot, isEmpty);
+      expect(h.store.snapshot.single.url, 'https://example.com/g1');
+      expect(find.text('Added 1 saved link to your account'), findsOneWidget);
+    });
+
+    testWidgets('a failed upload retries every 60 seconds while signed in, '
+        'and stops once the guest store is empty', (tester) async {
+      h = Harness();
+      await h.localStore.upsert(
+        _bookmark('https://example.com/g1', DateTime.utc(2026)),
+      );
+      h.store.upsertFailure = const Offline();
+      await h.pumpApp(tester);
+      await h.signIn(tester);
+      final afterFirst = h.repo.upserts;
+
+      await tester.pump(const Duration(seconds: 30));
+      await h.settle(tester);
+      expect(h.repo.upserts, afterFirst, reason: 'not before 60 seconds');
+
+      await tester.pump(const Duration(seconds: 30));
+      await h.settle(tester);
+      expect(h.repo.upserts, afterFirst + 1, reason: 'one retry at 60s');
+
+      h.store.upsertFailure = null;
+      await tester.pump(const Duration(seconds: 60));
+      await h.settle(tester);
+      expect(h.localStore.snapshot, isEmpty);
+      final done = h.repo.upserts;
+
+      await tester.pump(const Duration(seconds: 120));
+      await h.settle(tester);
+      expect(h.repo.upserts, done, reason: 'nothing left to retry');
+    });
+
+    testWidgets('after signing out, guest links that never reached an '
+        'account stay on the device and the user is told where they go', (
+      tester,
+    ) async {
+      h = Harness();
+      await h.localStore.upsert(
+        _bookmark('https://example.com/g1', DateTime.utc(2026)),
+      );
+      h.store.upsertFailure = const Offline();
+      await h.pumpApp(tester);
+      await h.signIn(tester);
+
+      await h.signOut(tester);
+
+      expect(find.text('example.com'), findsOneWidget);
+      expect(
+        find.text(
+          "1 link on this device isn't in your account yet. It will be "
+          'added to the next account you sign in with.',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('signing out while the upload is unconfirmed keeps the guest '
         'data', (tester) async {
       h = Harness();
@@ -545,7 +621,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(BookmarkListScreen), findsOneWidget);
       expect(h.factoryCalls, ['test-uid', 'test-uid']);
-      expect(h.clearCacheCalls, 1);
+      // Not a sign-out the user confirmed (design 6.3): the cache stays.
+      expect(h.clearCacheCalls, 0);
     });
 
     testWidgets('sign-out and sign-in in the same frame still starts a fresh '
@@ -702,7 +779,11 @@ void main() {
     testWidgets('sign-out with unsynced saves asks first; cancel keeps the '
         'session', (tester) async {
       h = Harness(initialState: Harness.signedIn);
-      h.store.waitForPendingWritesFailure = const Offline();
+      // A save the server never received (offline).
+      h.store.offline = true;
+      await h.store.upsert(
+        _bookmark('https://example.com/unsent', DateTime.utc(2026)),
+      );
       await h.pumpApp(tester);
 
       await tester.tap(find.byTooltip('More options'));
@@ -725,7 +806,11 @@ void main() {
     testWidgets('sign-out with unsynced saves can be forced and lands on the '
         'guest list', (tester) async {
       h = Harness(initialState: Harness.signedIn);
-      h.store.waitForPendingWritesFailure = const Offline();
+      // A save the server never received (offline).
+      h.store.offline = true;
+      await h.store.upsert(
+        _bookmark('https://example.com/unsent', DateTime.utc(2026)),
+      );
       await h.pumpApp(tester);
 
       await tester.tap(find.byTooltip('More options'));
@@ -822,12 +907,99 @@ void main() {
       h.clearCacheFails = true;
       await h.pumpApp(tester);
 
-      await h.signOut(tester);
+      await _tapSignOut(h, tester);
       await h.signIn(tester);
 
       expect(tester.takeException(), isNull);
       expect(h.clearCacheCalls, 1);
       expect(find.byType(BookmarkListScreen), findsOneWidget);
+    });
+
+    testWidgets('a sign-out the user did not confirm (revoked token, auth '
+        'error) keeps the cache and its unsent saves', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      h.store.offline = true;
+      await h.pumpApp(tester);
+      await h.add(tester, 'https://example.com/unsent');
+      expect(h.store.pendingIds, hasLength(1));
+
+      await h.signOut(tester);
+
+      expect(h.clearCacheCalls, 0);
+      expect(h.store.snapshot.single.url, 'https://example.com/unsent');
+      expect(find.text(_emptyTitle), findsOneWidget);
+    });
+
+    testWidgets('a confirmed sign-out warns with the real unsynced count, '
+        'moves unsent saves into the queue before clearing, and they upload '
+        'at the next sign-in', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      h.store.offline = true;
+      await h.pumpApp(tester);
+      await h.add(tester, 'https://example.com/one');
+      await h.add(tester, 'https://example.com/two');
+      await h.queue.enqueue(
+        PendingShare(
+          url: 'https://example.com/queued',
+          savedFrom: SavedFrom.share,
+          queuedAt: DateTime.utc(2026),
+          uid: Harness.user.uid,
+        ),
+      );
+
+      await tester.tap(find.byTooltip('More options'));
+      await h.settle(tester);
+      await tester.tap(find.text('Sign out'));
+      await h.settle(tester);
+      expect(
+        find.textContaining("3 saved links haven't synced yet"),
+        findsOneWidget,
+      );
+      expect(h.auth.signOutCalls, 0);
+
+      await tester.tap(find.text('Sign out anyway'));
+      await h.settle(tester);
+
+      expect(h.auth.signOutCalls, 1);
+      expect(h.clearCacheCalls, 1);
+      // The clear destroyed the unsent writes; the queue still has them.
+      expect(h.store.snapshot, isEmpty);
+      expect(h.queue.entries.map((e) => (e.url, e.uid)).toSet(), {
+        ('https://example.com/one', Harness.user.uid),
+        ('https://example.com/two', Harness.user.uid),
+        ('https://example.com/queued', Harness.user.uid),
+      });
+
+      h.store.offline = false;
+      await h.signIn(tester);
+
+      expect(h.store.snapshot.map((b) => b.url).toSet(), {
+        'https://example.com/one',
+        'https://example.com/two',
+        'https://example.com/queued',
+      });
+      expect(h.queue.entries, isEmpty);
+    });
+
+    testWidgets('signing in while the cache is still being cleared waits for '
+        'the clear before the account touches its store', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      h.clearGate = Completer<void>();
+      await h.pumpApp(tester);
+
+      await _tapSignOut(h, tester);
+      expect(h.clearCacheCalls, 1);
+      h.auth.emit(Harness.signedIn);
+      await h.settle(tester);
+
+      expect(find.byKey(const ValueKey('splash')), findsOneWidget);
+      expect(h.factoryCalls, ['test-uid']);
+
+      h.clearGate!.complete();
+      await h.settle(tester);
+
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+      expect(h.factoryCalls, ['test-uid', 'test-uid']);
     });
   });
 
@@ -845,4 +1017,12 @@ void main() {
     expect(app.darkTheme!.colorScheme.brightness, Brightness.dark);
     expect(app.debugShowCheckedModeBanner, isFalse);
   });
+}
+
+/// Signs out through the overflow menu, as the user does.
+Future<void> _tapSignOut(Harness h, WidgetTester tester) async {
+  await tester.tap(find.byTooltip('More options'));
+  await h.settle(tester);
+  await tester.tap(find.text('Sign out'));
+  await h.settle(tester);
 }

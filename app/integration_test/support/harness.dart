@@ -125,7 +125,12 @@ class Harness {
     isWeb: false,
     authRepository: auth,
     pendingQueue: queue,
-    nativeMetadataFetcher: () => HttpMetadataFetcher(web.client),
+    // The fake web uses made-up hostnames, so DNS must not be consulted: the
+    // resolver reports a public address and the fake client answers.
+    nativeMetadataFetcher: () => HttpMetadataFetcher(
+      web.client,
+      resolver: (_) async => const ['93.184.216.34'],
+    ),
     bookmarkRepositoryFactory: (uid) {
       factoryCalls.add(uid);
       return FirestoreBookmarkRepository(FirebaseFirestore.instance, uid);

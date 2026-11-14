@@ -98,8 +98,20 @@ class ShareCoordinator {
       case Err<Bookmark>(failure: final InvalidUrl failure):
         _onEvent(ShareFailed(failure));
       case Err<Bookmark>(:final failure):
-        await _queueShare(url, SavedFrom.share, uid: uid);
-        _onEvent(ShareDeferred(failure));
+        // Only promise a retry when the link really is queued.
+        final Result<void> queued;
+        try {
+          queued = await _queueShare(url, SavedFrom.share, uid: uid);
+        } on Object catch (error) {
+          _onEvent(ShareFailed(Unknown('$error')));
+          return;
+        }
+        switch (queued) {
+          case Ok<void>():
+            _onEvent(ShareDeferred(failure));
+          case Err<void>(failure: final queueFailure):
+            _onEvent(ShareFailed(queueFailure));
+        }
     }
   }
 

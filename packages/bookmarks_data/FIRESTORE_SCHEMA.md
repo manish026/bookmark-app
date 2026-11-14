@@ -69,20 +69,45 @@ Channel: `MethodChannel('dev.bookmarkinbox.app/inbox')`, implemented by the
 runner app (Swift) over the App Group container. On other platforms there is
 no handler and Dart treats `MissingPluginException` as an empty inbox.
 
-Method `drain` (no arguments). The native side must atomically read AND clear
-the inbox, then return `List<Map>`:
+Draining is two-phase so a share is never lost between the native inbox and
+the Dart pending queue. Delivery is at-least-once; Dart dedupes identical
+`url`+`uid` pairs, so re-delivery is harmless.
+
+Method `drainBegin` (no arguments) returns a `Map`:
+
+```
+{"token": String, "items": List<Map>}
+```
+
+The native side atomically moves the pending inbox lines into a file
+`inbox.processing-<token>` WITHOUT deleting them. The reply also re-includes
+the items of every older `inbox.processing-*` file that was never committed
+(they are merged into the new token's file), so a Dart crash between begin and
+commit re-delivers them on the next `drainBegin`. With nothing queued, `items`
+is empty (a token is still returned and may be committed). Each item:
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `url` | String | yes | URL as shared |
 | `queuedAt` | int | no | milliseconds since epoch (UTC); defaults to now |
-| `uid` | String | no | Firebase uid active in the extension when queued, if known |
+| `uid` | String | no | Firebase uid active in the extension when queued; omitted for guest saves |
+
+Method `drainCommit` with arguments `{"token": String}` deletes the processing
+file covered by that token, returning null. Dart calls it only after every
+item is stored in its pending queue. It is idempotent: an unknown or already
+committed token is a success. A missing or non-String `token` is a
+`bad_args` error. I/O errors on either method are `inbox_io` errors. There is
+no destructive `drain` method any more.
 
 Items without `url` are ignored. Dart enqueues each item into the pending
 queue tagged with the item's `uid`, else the uid passed to `drainNativeInbox`,
 else untagged. Tagged items only ever flush into that same account; untagged
-items may flush into whichever account signs in. Identical `url`+`uid` pairs
-are deduplicated. Return an empty list when there is nothing to drain.
+items may flush into whichever account signs in.
+
+The share extension writes its inbox line before attempting the Firestore
+write and removes it after the write succeeds. If the app drained the line in
+between, the app re-saves the same deterministic document id, which is a
+no-op.
 
 Pending queue storage: SharedPreferences key `bookmarks_data.pending_queue.v1`,
 JSON list of `{url, savedFrom, queuedAt (ms epoch), uid?}`.

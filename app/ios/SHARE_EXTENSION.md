@@ -12,7 +12,7 @@ is a normal outcome in guest mode. Design: spec sections 6.4 and 6.10.
 | Extension UI and entry point | `ios/ShareExtension/ShareViewController.swift` |
 | Firebase wiring and item loading (shared with macOS) | `ios/ShareExtension/ShareEnvironment.swift` |
 | Logic: normaliser, id hash, source, REST client, inbox, coordinator | `native/BookmarkShareCore` (run `swift test` there) |
-| Inbox MethodChannel `dev.bookmarkinbox.app/inbox` `drain` | `ios/Runner/InboxChannel.swift`, registered in `AppDelegate.swift` |
+| Inbox MethodChannel `dev.bookmarkinbox.app/inbox` `drainBegin` / `drainCommit` | `ios/Runner/InboxChannel.swift`, registered in `AppDelegate.swift` |
 | Entitlements | `ios/Runner/Runner.entitlements`, `ios/ShareExtension/ShareExtension.entitlements` |
 | Script that added the target | `native/tools/add_share_extension.rb ios` (idempotent) |
 
@@ -67,7 +67,8 @@ and `xcodebuild -scheme ShareExtension -destination 'generic/platform=iOS Simula
 3. Expected result: "Saved ✓", and the bookmark appears on other signed-in
    devices with `metadataStatus: pending`.
 4. Turn on Airplane Mode and share again. Expected: "Saved, will sync". When
-   you next open the app, it calls `drain` and imports the link.
+   you next open the app, it calls `drainBegin`, stores the link, then
+   `drainCommit`.
 5. Sign out (guest mode) and share. Expected: "Saved ✓", the same as a
    synced save, with no mention of signing in. The link is in the inbox with no
    `uid`; the app imports it into the guest store on next launch or foreground.
@@ -80,7 +81,7 @@ Outcomes (`ShareSaveResult` in `BookmarkShareCore`):
 
 | Outcome | When | User sees | Inbox `uid` |
 |---|---|---|---|
-| `.saved` | Written to Firestore (409/412 duplicate too) | "Saved ✓" | none |
+| `.saved` | Written to Firestore (409/412 duplicate too) | "Saved ✓" | none (the entry written first is removed again) |
 | `.savedLocally(.guest)` | No session: no Firebase user in the shared keychain group, "no current user", or `GoogleService-Info.plist` missing | "Saved ✓" | omitted |
 | `.savedLocally(.offline)` | Session exists, token refresh or request failed on the network | "Saved, will sync" | real uid |
 | `.savedLocally(.writeFailed)` | Session exists, Firestore returned an HTTP error | "Saved, will sync" | real uid |
@@ -89,13 +90,14 @@ Outcomes (`ShareSaveResult` in `BookmarkShareCore`):
 Guest detection needs no network and surfaces no Firebase error: a missing
 plist skips Firebase initialisation entirely. The inbox JSON line is
 `{url, queuedAt, uid?}`; `uid` is omitted for guest saves, which matches the
-`drain` contract in `packages/bookmarks_data/FIRESTORE_SCHEMA.md` (old lines
-without `uid` still drain).
+`drainBegin` item shape in `packages/bookmarks_data/FIRESTORE_SCHEMA.md` (old
+lines without `uid` still drain). Lines also carry an entry `id`, used only by
+the extension and never sent to Dart.
 
 Without the plist or the team, every share is expected to take the inbox
 path as a guest save. The runtime behaviour has not been verified yet: no extension has been
 run. If the App Group container is unavailable, the extension reports
-"Couldn't save this link". In that case `drain` returns an empty list,
+"Couldn't save this link". In that case `drainBegin` returns no items,
 because a missing inbox directory is treated as empty.
 
 ## Known limits
@@ -103,5 +105,13 @@ because a missing inbox directory is treated as empty.
 - When a link is shared again, the existing document is left as it is.
   `updatedAt` is not bumped, so security rules don't need to allow updates
   from the extension.
-- `drain` removes the inbox entries before Dart has stored them. The Dart side
-  should persist them to its pending queue straight away.
+- Every share is written to the inbox first, before the token fetch and the
+  Firestore request (up to about 18 s together), so killing the extension
+  mid-network never loses it. After a successful write the extension removes
+  its own entry by id. If the app drained it in the meantime, the app re-saves
+  the same document id, which is harmless. The entry is tagged with the uid
+  stored in the shared keychain at share time.
+- Draining is two-phase (`drainBegin`, then `drainCommit` once Dart has stored
+  the items), so nothing is deleted before Dart has it. Delivery is
+  at-least-once. See the channel contract in
+  `packages/bookmarks_data/FIRESTORE_SCHEMA.md`.

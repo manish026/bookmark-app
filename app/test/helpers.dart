@@ -78,8 +78,24 @@ class CountingRepository implements BookmarkRepository {
 
 /// [BookmarkRepository] whose [waitForPendingWrites] can be held open with
 /// [gate], to observe what happens while a write confirmation is pending.
-class GatedRepository extends CountingRepository {
+/// Lists unsent writes when its inner repository can.
+class GatedRepository extends CountingRepository implements UnsyncedSaves {
   GatedRepository(super.inner);
+
+  @override
+  Future<Result<int>> countUnsynced() async => switch (_inner) {
+    final UnsyncedSaves u => u.countUnsynced(),
+    _ => const Result.ok(0),
+  };
+
+  @override
+  Future<Result<int>> exportUnsyncedToQueue(
+    PendingQueue queue, {
+    required String uid,
+  }) async => switch (_inner) {
+    final UnsyncedSaves u => u.exportUnsyncedToQueue(queue, uid: uid),
+    _ => const Result.ok(0),
+  };
 
   /// When set, [waitForPendingWrites] waits for it before answering.
   Completer<void>? gate;
@@ -130,8 +146,9 @@ class Harness {
   final InMemoryPromptStateStore promptStore;
   final queue = InMemoryPendingQueue();
 
-  /// The signed-in account's data (shared by every uid in these tests).
-  final store = InMemoryBookmarkRepository();
+  /// The signed-in account's data (shared by every uid in these tests),
+  /// with Firestore-like pending writes while `offline`.
+  final store = PendingWritesRepository();
   late final repo = GatedRepository(store);
 
   /// The guest store on this device.
@@ -149,6 +166,9 @@ class Harness {
 
   /// Makes the cache-clear callback fail, as a broken Firestore would.
   bool clearCacheFails = false;
+
+  /// When set, the cache clear waits for it, as a slow `clearPersistence`.
+  Completer<void>? clearGate;
 
   static const user = FakeAuthRepository.defaultUser;
   static const signedIn = SignedIn(user);
@@ -175,7 +195,10 @@ class Harness {
     fetchMetadata: fetchMetadata,
     clearLocalCache: () async {
       clearCacheCalls++;
+      await clearGate?.future;
       if (clearCacheFails) throw StateError('clear failed');
+      // Like Firestore's clearPersistence: unsent writes are gone.
+      store.clearLocalCache();
     },
   );
 

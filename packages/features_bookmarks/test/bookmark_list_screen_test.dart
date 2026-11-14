@@ -278,6 +278,25 @@ void main() {
       expect(h.auth.signOutCalls, 1);
     });
 
+    testWidgets('confirmation dialog: an unknown count is not shown as 0', (
+      tester,
+    ) async {
+      final h = Harness();
+      // Writes could not be flushed and cannot be listed.
+      h.repo.waitForPendingWritesFailure = const Offline();
+      await h.pump(tester, screen);
+      await openMenu(tester);
+      expect(
+        find.text(
+          'Some saved links may not have synced yet. Sign out anyway? '
+          'They will upload next time you sign in as this account. '
+          'Your synced links stay in your account. Sign in again to see them.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('0 saved links'), findsNothing);
+    });
+
     testWidgets('signed in: no sync entry in the menu', (tester) async {
       final h = Harness();
       await h.pump(tester, screen);

@@ -10,6 +10,8 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let reply: Reply
     private(set) var requests: [URLRequest] = []
+    /// Runs when a request is sent, before the reply (inspects side effects).
+    var onSend: (() -> Void)?
 
     init(_ reply: Reply) {
         self.reply = reply
@@ -17,6 +19,7 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         lock.lock(); requests.append(request); lock.unlock()
+        onSend?()
         switch reply {
         case .status(let code, let body):
             let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
@@ -40,6 +43,13 @@ struct FakeTokenProvider: TokenProvider {
     }
 
     let mode: Mode
+    /// Runs when `session()` is called, before it answers.
+    var onSession: (@Sendable () -> Void)?
+
+    init(mode: Mode, onSession: (@Sendable () -> Void)? = nil) {
+        self.mode = mode
+        self.onSession = onSession
+    }
 
     func currentUid() -> String? {
         switch mode {
@@ -50,6 +60,7 @@ struct FakeTokenProvider: TokenProvider {
     }
 
     func session() async throws -> AuthSession? {
+        onSession?()
         switch mode {
         case .signedIn(let s): return s
         case .signedOut: return nil

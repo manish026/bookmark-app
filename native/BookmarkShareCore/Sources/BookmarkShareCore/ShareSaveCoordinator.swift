@@ -52,50 +52,76 @@ public enum ShareSaveResult: Equatable, Sendable {
     }
 }
 
-/// Orchestrates one share: normalise, write to Firestore, else queue.
+/// Orchestrates one share: normalise, queue in the inbox, write to
+/// Firestore, then drop the queued entry.
+///
+/// The inbox entry is written first (fast, local) so a share survives the
+/// extension being killed during the up to ~18 s network path (token timeout
+/// plus request). After a successful write the entry is removed by its id. If
+/// the app drained it in the meantime, removal is a no-op and the app re-saves
+/// the same deterministic document id, which is harmless. The entry is tagged
+/// with the uid stored at share time (`currentUid()`).
 public struct ShareSaveCoordinator: Sendable {
     private let tokenProvider: TokenProvider
     private let client: FirestoreRestClient?
     private let inbox: InboxStore?
     private let now: @Sendable () -> Date
     private let tokenTimeout: TimeInterval
+    private let makeEntryId: @Sendable () -> String
 
     /// - Parameters:
     ///   - client: nil when Firebase is not configured (no GoogleService-Info.plist).
     ///   - inbox: nil when the App Group container is unavailable.
+    ///   - makeEntryId: id of the queued inbox entry (injectable for tests).
     public init(
         tokenProvider: TokenProvider,
         client: FirestoreRestClient?,
         inbox: InboxStore?,
         tokenTimeout: TimeInterval = 8,
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init,
+        makeEntryId: @escaping @Sendable () -> String = { UUID().uuidString }
     ) {
         self.tokenProvider = tokenProvider
         self.client = client
         self.inbox = inbox
         self.tokenTimeout = tokenTimeout
         self.now = now
+        self.makeEntryId = makeEntryId
     }
 
     public func save(rawURL: String) async -> ShareSaveResult {
         guard let normalized = UrlNormalizer.normalize(rawURL) else { return .invalid }
-        let url = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = UrlNormalizer.trimmed(rawURL)
 
-        guard let client else {
-            return enqueue(url: url, uid: tokenProvider.currentUid(), reason: .guest)
+        // Durable before any network call.
+        let entry = InboxEntry(
+            url: url,
+            queuedAt: Int64(now().timeIntervalSince1970 * 1000),
+            uid: tokenProvider.currentUid(),
+            id: makeEntryId()
+        )
+        let queued: Bool
+        do {
+            guard let inbox else { throw InboxStoreError.io("no App Group inbox") }
+            try inbox.enqueue(entry)
+            queued = true
+        } catch {
+            queued = false
         }
+        func local(_ reason: SavedLocallyReason) -> ShareSaveResult {
+            queued ? .savedLocally(reason) : .failed
+        }
+
+        guard let client else { return local(.guest) }
         let session: AuthSession?
         do {
             session = try await withTimeout(tokenTimeout) { try await tokenProvider.session() }
         } catch {
             // No stored user (e.g. "no current user") is guest mode; a stored
             // user whose token could not be fetched is a network problem.
-            let uid = tokenProvider.currentUid()
-            return enqueue(url: url, uid: uid, reason: uid == nil ? .guest : .offline)
+            return local(entry.uid == nil ? .guest : .offline)
         }
-        guard let session else {
-            return enqueue(url: url, uid: nil, reason: .guest)
-        }
+        guard let session else { return local(.guest) }
 
         let bookmark = NewSharedBookmark(
             id: BookmarkId.sha256Hex(normalized),
@@ -105,22 +131,14 @@ public struct ShareSaveCoordinator: Sendable {
         )
         do {
             _ = try await client.createIfAbsent(uid: session.uid, idToken: session.idToken, bookmark: bookmark)
-            return .saved
         } catch {
-            let reason: SavedLocallyReason = error is FirestoreRestError ? .writeFailed : .offline
-            return enqueue(url: url, uid: session.uid, reason: reason)
+            return local(error is FirestoreRestError ? .writeFailed : .offline)
         }
-    }
-
-    private func enqueue(url: String, uid: String?, reason: SavedLocallyReason) -> ShareSaveResult {
-        guard let inbox else { return .failed }
-        let entry = InboxEntry(url: url, queuedAt: Int64(now().timeIntervalSince1970 * 1000), uid: uid)
-        do {
-            try inbox.enqueue(entry)
-            return .savedLocally(reason)
-        } catch {
-            return .failed
+        if queued, let id = entry.id {
+            // Best effort: a leftover entry only causes a harmless re-save.
+            try? inbox?.remove(id: id)
         }
+        return .saved
     }
 }
 

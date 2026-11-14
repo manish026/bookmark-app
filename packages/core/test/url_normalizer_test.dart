@@ -28,6 +28,44 @@ void main() {
     }
   });
 
+  test('every valid row carries a 64-char hex id; invalid rows none', () {
+    for (final c in fixture) {
+      final id = c['id'] as String?;
+      if (c['expected'] == null) {
+        expect(id, isNull, reason: c['input'] as String);
+      } else {
+        expect(
+          id,
+          matches(RegExp(r'^[0-9a-f]{64}$')),
+          reason: c['input'] as String,
+        );
+      }
+    }
+  });
+
+  test('valid output is ASCII-only and at most 2048 code units', () {
+    for (final c in fixture) {
+      final expected = c['expected'] as String?;
+      if (expected == null) continue;
+      expect(expected.length, lessThanOrEqualTo(UrlNormalizer.maxLength));
+      expect(expected.codeUnits.every((u) => u > 0x20 && u < 0x7f), isTrue);
+    }
+  });
+
+  test('length limit is 2048 for raw and normalised URL', () {
+    const base = 'https://example.com/';
+    expect(UrlNormalizer.maxLength, 2048);
+    expect(UrlNormalizer.normalize(base + 'a' * 2028).isOk, isTrue);
+    expect(
+      UrlNormalizer.normalize(base + 'a' * 2029).failureOrNull,
+      isA<InvalidUrl>(),
+    );
+    expect(
+      UrlNormalizer.normalize(base + '\u00e9' * 339).failureOrNull,
+      isA<InvalidUrl>(),
+    );
+  });
+
   test('normalisation is idempotent for every valid fixture output', () {
     for (final c in fixture) {
       final expected = c['expected'] as String?;

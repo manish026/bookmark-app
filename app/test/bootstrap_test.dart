@@ -24,6 +24,29 @@ void main() {
     expect(passedOptions, isNotNull);
   });
 
+  testWidgets('a throwing keychain configurer does not stop startup', (
+    tester,
+  ) async {
+    final groups = <String>[];
+    final app = await bootstrapApp(
+      config: const AppConfig(keychainGroup: 'TEAM.dev.shared'),
+      initializeFirebase: (_) async {},
+      configureKeychain: (group) async {
+        groups.add(group);
+        throw StateError('wrong team id');
+      },
+    );
+
+    await tester.pumpWidget(app);
+
+    expect(groups, ['TEAM.dev.shared']);
+    // Startup went past the keychain: whatever stops this headless test is
+    // the (absent) Firebase app, never the keychain failure.
+    expect(app, isA<BootstrapErrorApp>());
+    expect(find.textContaining('wrong team id'), findsNothing);
+    expect(find.textContaining('no-app'), findsOneWidget);
+  });
+
   testWidgets('the error screen uses the app theme in light and dark', (
     tester,
   ) async {

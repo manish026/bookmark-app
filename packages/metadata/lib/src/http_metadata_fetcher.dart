@@ -1,6 +1,8 @@
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
 import 'package:http/http.dart' as http;
+import 'package:metadata/src/host_check.dart';
+import 'package:metadata/src/safe_client.dart';
 import 'package:metadata/src/safe_getter.dart';
 import 'package:metadata/src/strategies/metadata_strategy.dart';
 import 'package:metadata/src/strategies/open_graph_strategy.dart';
@@ -21,16 +23,22 @@ final class HttpMetadataFetcher implements MetadataFetcher {
   /// Creates a fetcher that sends requests through [client].
   ///
   /// [timeout] bounds the whole [fetch], [maxBytes] caps each response body
-  /// and [maxRedirects] caps redirect hops per request.
+  /// and [maxRedirects] caps redirect hops per request. Every hop's host is
+  /// resolved through [resolver] and refused if any answer is non-public.
+  /// Build [client] with `createSafeHttpClient` so the connection is also
+  /// pinned to the verified address.
   HttpMetadataFetcher(
     this._client, {
     this.timeout = const Duration(seconds: 6),
     this.maxBytes = 512 * 1024,
     this.maxRedirects = 5,
     this.userAgent = defaultUserAgent,
-  });
+    HostResolver resolver = systemResolve,
+  }) : _resolver = resolver;
 
   final http.Client _client;
+
+  final HostResolver _resolver;
 
   /// Overall time budget for one [fetch].
   final Duration timeout;
@@ -63,11 +71,15 @@ final class HttpMetadataFetcher implements MetadataFetcher {
         maxBytes: maxBytes,
         maxRedirects: maxRedirects,
         userAgent: userAgent,
+        resolver: _resolver,
       );
       for (final strategy in _strategies) {
         if (!strategy.appliesTo(url)) continue;
         try {
-          final metadata = await strategy.fetch(url, getter);
+          final fetched = await strategy.fetch(url, getter);
+          final metadata = fetched == null
+              ? null
+              : await _withSafeImage(fetched, getter);
           if (metadata != null && !metadata.isEmpty) {
             return Result.ok(metadata);
           }
@@ -79,5 +91,19 @@ final class HttpMetadataFetcher implements MetadataFetcher {
     } on Object catch (error) {
       return Result.err(MetadataUnavailable('$error'));
     }
+  }
+
+  /// Drops a preview image that points at the local network (by literal or by
+  /// DNS), keeping the rest, so no device is made to GET a LAN address.
+  Future<Metadata> _withSafeImage(Metadata metadata, SafeGetter getter) async {
+    final image = metadata.imageUrl;
+    if (image == null) return metadata;
+    final uri = Uri.tryParse(image);
+    if (uri != null && await getter.allows(uri)) return metadata;
+    return Metadata(
+      title: metadata.title,
+      description: metadata.description,
+      siteName: metadata.siteName,
+    );
   }
 }

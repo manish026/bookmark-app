@@ -12,8 +12,11 @@ import 'package:core/core.dart';
 /// and syncs later, so a write future may stay pending while offline. Writes
 /// therefore wait at most [localWriteGrace] for a server verdict (to surface
 /// quick rejections such as permission-denied) and otherwise report success.
-/// Nothing here throws; every error becomes a [Failure].
-final class FirestoreBookmarkRepository implements BookmarkRepository {
+/// Saves read the local cache only, never the server, so a share never
+/// blocks on the network (anti-goal 4). Nothing here throws; every error
+/// becomes a [Failure].
+final class FirestoreBookmarkRepository
+    implements BookmarkRepository, UnsyncedSaves {
   /// Creates a repository for [uid].
   FirestoreBookmarkRepository(
     this._firestore,
@@ -30,6 +33,12 @@ final class FirestoreBookmarkRepository implements BookmarkRepository {
 
   /// How long a write waits for the server before being treated as queued.
   final Duration localWriteGrace;
+
+  /// Writes not yet answered by the server, settling to their error or null.
+  final _inFlight = <Future<Object?>>{};
+
+  /// Rejections of writes that had already been reported as queued.
+  final _lateRejections = <Failure>[];
 
   CollectionReference<Map<String, dynamic>> get _col =>
       _firestore.collection('users/$uid/bookmarks');
@@ -87,22 +96,41 @@ final class FirestoreBookmarkRepository implements BookmarkRepository {
   Future<Result<Bookmark>> upsert(Bookmark bookmark) async {
     try {
       final ref = _col.doc(bookmark.id);
-      final existing = await _getDoc(ref);
-      if (existing != null) {
-        final stored = _parse(existing);
-        if (stored != null) {
-          final updated = stored.copyWith(updatedAt: _now());
-          await _write(
-            ref.update({'updatedAt': Timestamp.fromDate(updated.updatedAt)}),
-          );
-          return Result.ok(updated);
-        }
+      // The cache only: a save never waits on the server.
+      final cached = await _cachedDoc(ref);
+      final stored = cached == null ? null : _parse(cached);
+      if (stored != null) return Result.ok(await _touch(ref, stored));
+      try {
+        // A merge never removes fields the stored document may already have.
+        await _write(
+          ref.set(BookmarkMapper.toMap(bookmark), SetOptions(merge: true)),
+        );
+      } on FirebaseException catch (e) {
+        // Not cached here, but the server already has it: the rules refuse
+        // the write because it would change `createdAt`, so the stored
+        // document is intact. The quick verdict means we are online.
+        if (e.code != 'permission-denied') rethrow;
+        final server = await ref.get();
+        final existing = server.exists ? _parse(server) : null;
+        if (existing == null) rethrow;
+        return Result.ok(await _touch(ref, existing));
       }
-      await _write(ref.set(BookmarkMapper.toMap(bookmark)));
       return Result.ok(bookmark);
     } on Object catch (e) {
       return Result.err(mapFirestoreError(e));
     }
+  }
+
+  /// Bumps `updatedAt` of an existing document and returns it.
+  Future<Bookmark> _touch(
+    DocumentReference<Map<String, dynamic>> ref,
+    Bookmark stored,
+  ) async {
+    final updated = stored.copyWith(updatedAt: _now());
+    await _write(
+      ref.update({'updatedAt': Timestamp.fromDate(updated.updatedAt)}),
+    );
+    return updated;
   }
 
   @override
@@ -112,7 +140,9 @@ final class FirestoreBookmarkRepository implements BookmarkRepository {
   }) async {
     try {
       final ref = _col.doc(id);
-      final doc = await _getDoc(ref);
+      // Enrichment targets documents written on this device, so they are
+      // normally cached; only an uncached one needs the server.
+      final doc = await _cachedDoc(ref) ?? await _getDoc(ref);
       final data = doc?.data();
       if (doc == null || data == null) {
         return const Result.err(NotFound('Bookmark not found'));
@@ -157,16 +187,29 @@ final class FirestoreBookmarkRepository implements BookmarkRepository {
     }
   }
 
+  /// Also fails once with the server's verdict if a write that outlived
+  /// [localWriteGrace] was rejected since the last call: Firestore resolves
+  /// its own wait for rejected writes too, so a caller that deletes local
+  /// copies after this (guest migration) would otherwise lose refused items.
   @override
   Future<Result<void>> waitForPendingWrites({
     Duration timeout = const Duration(seconds: 10),
   }) async {
+    // Only the writes issued before this call, as Firestore's own wait.
+    final issued = _inFlight.toList();
+    final watch = Stopwatch()..start();
     try {
       await _firestore.waitForPendingWrites().timeout(timeout);
-      return const Result.ok(null);
+      // The server has answered those writes; let their futures settle.
+      final left = timeout - watch.elapsed;
+      await Future.wait(issued).timeout(left.isNegative ? Duration.zero : left);
     } on Object catch (e) {
       return Result.err(mapFirestoreError(e));
     }
+    if (_lateRejections.isEmpty) return const Result.ok(null);
+    final first = _lateRejections.first;
+    _lateRejections.clear();
+    return Result.err(first);
   }
 
   @override
@@ -191,7 +234,50 @@ final class FirestoreBookmarkRepository implements BookmarkRepository {
     }
   }
 
-  /// Reads a document, serving from cache when the server is unreachable.
+  @override
+  Future<Result<int>> countUnsynced() async {
+    try {
+      return Result.ok((await _unsynced()).length);
+    } on Object catch (e) {
+      return Result.err(mapFirestoreError(e));
+    }
+  }
+
+  @override
+  Future<Result<int>> exportUnsyncedToQueue(
+    PendingQueue queue, {
+    required String uid,
+  }) async {
+    try {
+      final unsent = await _unsynced();
+      for (final b in unsent) {
+        await queue.enqueue(
+          PendingShare(
+            url: b.url,
+            savedFrom: b.savedFrom,
+            queuedAt: b.createdAt,
+            uid: uid,
+          ),
+        );
+      }
+      return Result.ok(unsent.length);
+    } on Object catch (e) {
+      return Result.err(mapFirestoreError(e));
+    }
+  }
+
+  /// Bookmarks with local writes the server has not received, from the
+  /// local cache only.
+  Future<List<Bookmark>> _unsynced() async {
+    final snap = await _col.get(const GetOptions(source: Source.cache));
+    return [
+      for (final d in snap.docs)
+        if (d.metadata.hasPendingWrites) ?_parse(d),
+    ];
+  }
+
+  /// Reads a document from the server, or from the cache when the server is
+  /// unreachable.
   Future<DocumentSnapshot<Map<String, dynamic>>?> _getDoc(
     DocumentReference<Map<String, dynamic>> ref,
   ) async {
@@ -209,10 +295,42 @@ final class FirestoreBookmarkRepository implements BookmarkRepository {
     return snap.exists ? snap : null;
   }
 
+  /// Reads a document from the local cache only; null if it is not cached
+  /// or cached as missing.
+  Future<DocumentSnapshot<Map<String, dynamic>>?> _cachedDoc(
+    DocumentReference<Map<String, dynamic>> ref,
+  ) async {
+    try {
+      final snap = await ref.get(const GetOptions(source: Source.cache));
+      return snap.exists ? snap : null;
+    } on FirebaseException catch (e) {
+      if (e.code == 'unavailable') return null;
+      rethrow;
+    }
+  }
+
   /// Awaits a write for [localWriteGrace]; a still-pending write is queued
-  /// locally and counts as success, but its late error is swallowed.
+  /// locally and counts as success. If the server rejects it later, the
+  /// rejection is reported by the next [waitForPendingWrites].
   Future<void> _write(Future<void> write) async {
-    unawaited(write.then<void>((_) {}, onError: (Object _) {}));
-    await write.timeout(localWriteGrace, onTimeout: () {});
+    var queued = false;
+    final settled = write.then<Object?>((_) => null, onError: (Object e) => e);
+    _inFlight.add(settled);
+    unawaited(
+      settled.then((error) {
+        _inFlight.remove(settled);
+        if (error != null && queued) {
+          _lateRejections.add(mapFirestoreError(error));
+        }
+      }),
+    );
+    final error = await settled.timeout(
+      localWriteGrace,
+      onTimeout: () {
+        queued = true;
+        return null;
+      },
+    );
+    if (error != null) throw error;
   }
 }
