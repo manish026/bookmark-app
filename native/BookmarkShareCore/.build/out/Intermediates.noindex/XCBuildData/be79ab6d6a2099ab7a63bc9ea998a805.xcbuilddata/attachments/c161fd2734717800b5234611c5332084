@@ -1,0 +1,49 @@
+{
+  "" : {
+    "diagnostics" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/BookmarkShareCoreTests-primary.dia",
+    "emit-module-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/BookmarkShareCoreTests-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/BookmarkShareCoreTests-primary-emit-module.dia",
+    "pch" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/BookmarkShareCoreTests-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/BookmarkShareCoreTests-primary.swiftdeps"
+  },
+  "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/DerivedSources/test_entry_point.swift" : {
+    "const-values" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/test_entry_point.swiftconstvalues",
+    "dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/test_entry_point.d",
+    "diagnostics" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/test_entry_point.dia",
+    "index-unit-output-path" : "/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/test_entry_point.o",
+    "llvm-bc" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/test_entry_point.bc",
+    "object" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/test_entry_point.o",
+    "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/test_entry_point.swiftdeps",
+    "swiftmodule" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/test_entry_point~partial.swiftmodule"
+  },
+  "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/Tests/BookmarkShareCoreTests/Fakes.swift" : {
+    "const-values" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/Fakes.swiftconstvalues",
+    "dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/Fakes.d",
+    "diagnostics" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/Fakes.dia",
+    "index-unit-output-path" : "/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/Fakes.o",
+    "llvm-bc" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/Fakes.bc",
+    "object" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/Fakes.o",
+    "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/Fakes.swiftdeps",
+    "swiftmodule" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/Fakes~partial.swiftmodule"
+  },
+  "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/Tests/BookmarkShareCoreTests/FirestoreAndInboxTests.swift" : {
+    "const-values" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests.swiftconstvalues",
+    "dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests.d",
+    "diagnostics" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests.dia",
+    "index-unit-output-path" : "/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests.o",
+    "llvm-bc" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests.bc",
+    "object" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests.o",
+    "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests.swiftdeps",
+    "swiftmodule" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests~partial.swiftmodule"
+  },
+  "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/Tests/BookmarkShareCoreTests/UrlNormalizerTests.swift" : {
+    "const-values" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.swiftconstvalues",
+    "dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.d",
+    "diagnostics" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.dia",
+    "index-unit-output-path" : "/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.o",
+    "llvm-bc" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.bc",
+    "object" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.o",
+    "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.swiftdeps",
+    "swiftmodule" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests~partial.swiftmodule"
+  }
+}

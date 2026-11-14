@@ -1,0 +1,4 @@
+module BookmarkShareCore {
+header "BookmarkShareCore-Swift.h"
+export *
+}

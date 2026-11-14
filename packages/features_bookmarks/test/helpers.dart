@@ -1,0 +1,90 @@
+import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:bookmarks_domain/testing.dart';
+import 'package:core/testing.dart';
+import 'package:features_bookmarks/features_bookmarks.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+final epoch = DateTime.utc(2026, 11, 14, 12);
+
+Bookmark makeBookmark(
+  String id, {
+  String? url,
+  String? title,
+  String? description,
+  String? imageUrl,
+  String? siteName,
+  BookmarkSource source = BookmarkSource.web,
+  MetadataStatus status = MetadataStatus.complete,
+  int attempts = 0,
+  DateTime? createdAt,
+}) {
+  final u = url ?? 'https://example.com/$id';
+  return Bookmark(
+    id: id,
+    url: u,
+    normalizedUrl: u,
+    source: source,
+    title: title,
+    description: description,
+    imageUrl: imageUrl,
+    siteName: siteName,
+    metadataStatus: status,
+    metadataAttempts: attempts,
+    status: BookmarkStatus.unread,
+    createdAt: createdAt ?? epoch,
+    updatedAt: createdAt ?? epoch,
+    savedFrom: SavedFrom.add,
+  );
+}
+
+class FakeUrlOpener implements UrlOpener {
+  final opened = <Uri>[];
+  bool result = true;
+
+  @override
+  Future<bool> open(Uri url) async {
+    opened.add(url);
+    return result;
+  }
+}
+
+class Harness {
+  Harness({InMemoryBookmarkRepository? repo, FakeMetadataFetcher? fetcher})
+    : repo = repo ?? InMemoryBookmarkRepository(),
+      fetcher = fetcher ?? FakeMetadataFetcher();
+
+  final InMemoryBookmarkRepository repo;
+  final FakeMetadataFetcher fetcher;
+  final queue = InMemoryPendingQueue();
+  final auth = FakeAuthRepository();
+  final opener = FakeUrlOpener();
+  static const uid = 'u1';
+
+  Widget app(Widget home, {ThemeData? theme}) => ProviderScope(
+    overrides: [
+      bookmarkRepositoryProvider.overrideWithValue(repo),
+      metadataFetcherProvider.overrideWithValue(fetcher),
+      pendingQueueProvider.overrideWithValue(queue),
+      currentUidProvider.overrideWithValue(uid),
+      signOutSafelyProvider.overrideWithValue(
+        SignOutSafely(auth: auth, queue: queue, repository: repo),
+      ),
+      urlOpenerProvider.overrideWithValue(opener),
+      bookmarkImageBuilderProvider.overrideWithValue(
+        (context, url, placeholder) => SizedBox(key: ValueKey('img:$url')),
+      ),
+    ],
+    child: MaterialApp(
+      theme: theme ?? ThemeData(useMaterial3: true),
+      home: home,
+    ),
+  );
+
+  Future<void> pump(WidgetTester tester, Widget home) async {
+    await tester.pumpWidget(app(home));
+    await tester.pump();
+    await tester.pump();
+  }
+}
