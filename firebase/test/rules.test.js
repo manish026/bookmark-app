@@ -237,6 +237,8 @@ describe('field validation', () => {
     accept({ url: 'https://' + 'a'.repeat(2040) }));
   it('rejects url of 2049 chars', () => reject({ url: 'https://' + 'a'.repeat(2041) }));
   it('rejects empty url', () => reject({ url: '' }));
+  it('accepts uppercase scheme', () => accept({ url: 'HTTPS://example.com/a' }));
+  it('accepts mixed-case http scheme', () => accept({ url: 'HtTp://example.com/a' }));
   it('rejects ftp url', () => reject({ url: 'ftp://example.com' }));
   it('rejects javascript url', () => reject({ url: 'javascript:alert(1)' }));
   it('rejects non-string url', () => reject({ url: 42 }));

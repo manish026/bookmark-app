@@ -67,7 +67,11 @@ public final class InboxStore: @unchecked Sendable {
     /// Returns every queued entry in save order and removes them.
     /// Malformed lines are skipped rather than blocking the rest.
     public func drain() throws -> [InboxEntry] {
-        try withLock {
+        // Nothing was ever queued. Also avoids creating directories in a group
+        // container this process may not be entitled to (macOS returns a URL
+        // for un-entitled groups).
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        return try withLock {
             guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
             let data = try Data(contentsOf: fileURL)
             let decoder = JSONDecoder()

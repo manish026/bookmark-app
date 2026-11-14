@@ -1,0 +1,11 @@
+Target dependency graph (4 targets)
+Target 'AllIncludingTests' in project 'Aggregate'
+➜ Explicit dependency on target 'BookmarkShareCoreTests-product' in project 'BookmarkShareCore'
+➜ Dependency on target 'BookmarkShareCoreTests-product' in project 'BookmarkShareCore' via transitive dependency through 'BookmarkShareCoreTests-test-runner'
+➜ Explicit dependency on target 'BookmarkShareCore-product' in project 'BookmarkShareCore'
+➜ Explicit dependency on target 'BookmarkShareCore' in project 'BookmarkShareCore'
+Target 'BookmarkShareCore-product' in project 'BookmarkShareCore'
+➜ Explicit dependency on target 'BookmarkShareCore' in project 'BookmarkShareCore'
+Target 'BookmarkShareCoreTests-product' in project 'BookmarkShareCore'
+➜ Explicit dependency on target 'BookmarkShareCore' in project 'BookmarkShareCore'
+Target 'BookmarkShareCore' in project 'BookmarkShareCore' (no dependencies)

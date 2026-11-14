@@ -36,6 +36,16 @@
     "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/InboxStore.swiftdeps",
     "swiftmodule" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/InboxStore~partial.swiftmodule"
   },
+  "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/ShareConstants.swift" : {
+    "const-values" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareConstants.swiftconstvalues",
+    "dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareConstants.d",
+    "diagnostics" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareConstants.dia",
+    "index-unit-output-path" : "/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareConstants.o",
+    "llvm-bc" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareConstants.bc",
+    "object" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareConstants.o",
+    "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareConstants.swiftdeps",
+    "swiftmodule" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareConstants~partial.swiftmodule"
+  },
   "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/ShareSaveCoordinator.swift" : {
     "const-values" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareSaveCoordinator.swiftconstvalues",
     "dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCore-t.build/Objects-normal/arm64/ShareSaveCoordinator.d",

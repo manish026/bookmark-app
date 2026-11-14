@@ -29,10 +29,10 @@ void main() {
   });
 
   ShareRouter build(_FakeIntake intake) => ShareRouter(
-        intake: intake,
-        onUrl: (url) async => handled.add(url),
-        now: () => clock,
-      );
+    intake: intake,
+    onUrl: (url) async => handled.add(url),
+    now: () => clock,
+  );
 
   test('delivers the initial share', () async {
     final router = build(_FakeIntake(initial: 'https://a.com/1'));

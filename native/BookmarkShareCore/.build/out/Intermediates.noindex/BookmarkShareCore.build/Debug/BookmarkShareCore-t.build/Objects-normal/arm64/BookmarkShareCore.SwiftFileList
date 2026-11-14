@@ -1,6 +1,7 @@
 /Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/BookmarkId.swift
 /Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/FirestoreRestClient.swift
 /Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/InboxStore.swift
+/Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/ShareConstants.swift
 /Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/ShareSaveCoordinator.swift
 /Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/ShareURLExtractor.swift
 /Users/manish/Documents/Bookmark/native/BookmarkShareCore/Sources/BookmarkShareCore/SourceDetector.swift

@@ -123,7 +123,7 @@ public struct FirestoreRestClient: Sendable {
         let request = try makeCreateRequest(uid: uid, idToken: idToken, bookmark: bookmark)
         let (data, response) = try await transport.send(request)
         if (200..<300).contains(response.statusCode) { return .created }
-        if response.statusCode == 409 || Self.errorStatus(in: data) == "ALREADY_EXISTS" {
+        if response.statusCode == 409 || response.statusCode == 412 || Self.errorStatus(in: data) == "ALREADY_EXISTS" {
             return .alreadyExisted
         }
         throw FirestoreRestError.http(

@@ -20,8 +20,8 @@ class PlatformShareIntake implements ShareIntake {
   PlatformShareIntake({
     MethodChannel method = const MethodChannel(methodChannelName),
     EventChannel events = const EventChannel(eventChannelName),
-  })  : _method = method,
-        _events = events;
+  }) : _method = method,
+       _events = events;
 
   static const methodChannelName = 'dev.bookmarkinbox.app/share';
   static const eventChannelName = 'dev.bookmarkinbox.app/share/events';
@@ -45,14 +45,14 @@ class PlatformShareIntake implements ShareIntake {
   Stream<String> get onShare {
     if (kIsWeb) return const Stream<String>.empty();
     return _events.receiveBroadcastStream().transform(
-          StreamTransformer<dynamic, String>.fromHandlers(
-            handleData: (dynamic data, EventSink<String> sink) {
-              if (data is String) sink.add(data);
-            },
-            handleError: (Object error, StackTrace _, EventSink<String> sink) {
-              // MissingPluginException / PlatformException: no shares to report.
-            },
-          ),
-        );
+      StreamTransformer<dynamic, String>.fromHandlers(
+        handleData: (dynamic data, EventSink<String> sink) {
+          if (data is String) sink.add(data);
+        },
+        handleError: (Object error, StackTrace _, EventSink<String> sink) {
+          // MissingPluginException / PlatformException: no shares to report.
+        },
+      ),
+    );
   }
 }

@@ -5,11 +5,11 @@
       "name" : "BookmarkShareCore",
       "path" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore",
       "projects" : [
-        "0f247d3c9db4e762c9a2121e66fa8ed6fb4832d7542c57a89cbf1b52fd28f3e0",
+        "d72a0bf15afeedd9346f7e7e2e92e3a8fa6b60a50da36d3e723369dded30faa1",
         "e600b46e325497db0296f6c08bec40f49d5722ffff3cbe76e1553a6f9f3a9b97"
       ]
     },
-    "signature" : "583f71c10222c8cfe3d1ac592985262cb58b0d93cb01eba7355561483cfe29f9",
+    "signature" : "d3a221914d3ae2410fd46e683c65bc790b73b9ce4b750532561fce4c0d7d08ef",
     "type" : "workspace"
   },
   {
@@ -223,6 +223,14 @@
               {
                 "fileType" : "sourcecode.swift",
                 "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_2::REF_2",
+                "name" : "RestContractFixtureTests.swift",
+                "path" : "RestContractFixtureTests.swift",
+                "sourceTree" : "<group>",
+                "type" : "file"
+              },
+              {
+                "fileType" : "sourcecode.swift",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_2::REF_3",
                 "name" : "UrlNormalizerTests.swift",
                 "path" : "UrlNormalizerTests.swift",
                 "sourceTree" : "<group>",
@@ -264,6 +272,14 @@
               {
                 "fileType" : "sourcecode.swift",
                 "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_3",
+                "name" : "ShareConstants.swift",
+                "path" : "ShareConstants.swift",
+                "sourceTree" : "<group>",
+                "type" : "file"
+              },
+              {
+                "fileType" : "sourcecode.swift",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_4",
                 "name" : "ShareSaveCoordinator.swift",
                 "path" : "ShareSaveCoordinator.swift",
                 "sourceTree" : "<group>",
@@ -271,7 +287,7 @@
               },
               {
                 "fileType" : "sourcecode.swift",
-                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_4",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_5",
                 "name" : "ShareURLExtractor.swift",
                 "path" : "ShareURLExtractor.swift",
                 "sourceTree" : "<group>",
@@ -279,7 +295,7 @@
               },
               {
                 "fileType" : "sourcecode.swift",
-                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_5",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_6",
                 "name" : "SourceDetector.swift",
                 "path" : "SourceDetector.swift",
                 "sourceTree" : "<group>",
@@ -287,7 +303,7 @@
               },
               {
                 "fileType" : "sourcecode.swift",
-                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_6",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_7",
                 "name" : "UrlNormalizer.swift",
                 "path" : "UrlNormalizer.swift",
                 "sourceTree" : "<group>",
@@ -329,6 +345,14 @@
               {
                 "fileType" : "sourcecode.swift",
                 "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_3",
+                "name" : "ShareConstants.swift",
+                "path" : "ShareConstants.swift",
+                "sourceTree" : "<group>",
+                "type" : "file"
+              },
+              {
+                "fileType" : "sourcecode.swift",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_4",
                 "name" : "ShareSaveCoordinator.swift",
                 "path" : "ShareSaveCoordinator.swift",
                 "sourceTree" : "<group>",
@@ -336,7 +360,7 @@
               },
               {
                 "fileType" : "sourcecode.swift",
-                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_4",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_5",
                 "name" : "ShareURLExtractor.swift",
                 "path" : "ShareURLExtractor.swift",
                 "sourceTree" : "<group>",
@@ -344,7 +368,7 @@
               },
               {
                 "fileType" : "sourcecode.swift",
-                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_5",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_6",
                 "name" : "SourceDetector.swift",
                 "path" : "SourceDetector.swift",
                 "sourceTree" : "<group>",
@@ -352,7 +376,7 @@
               },
               {
                 "fileType" : "sourcecode.swift",
-                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_6",
+                "guid" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_7",
                 "name" : "UrlNormalizer.swift",
                 "path" : "UrlNormalizer.swift",
                 "sourceTree" : "<group>",
@@ -378,16 +402,16 @@
       "projectIsPackage" : "true",
       "projectName" : "BookmarkShareCore",
       "targets" : [
-        "5ac7eaea3d1a0829c1b2ea857480d2540a7ee0d910618869dbddaecf44d28284",
+        "11d516705b9f443ef807c107ddf16413ae2438f8af99859734ddf644ae006edb",
         "b72afeb3dedd5c27c04fba6985fbff5d7a6447a733ecd1f3d14a1f98b7fc5f8c",
         "d2d3c73a2164435495372081c08a9be734b55e35b4ba16394a4024f7c4e7f2ec",
         "a66d1767d7c993098129914a2eb65ebf8a701eddb82ed6ebcf093e50c3e721a1",
-        "e348f845cdcbeb48b9cc34b56e08f97c9bf0dfd0bd43dda8c359663e0189e9da",
-        "998936ab4e5057a3746d8a378c44d5d12044633cc48c94b1568627132b974416",
+        "fb348d3735a44e5564e08bbdf29fadb90882e423f1e4fb2fb3a6e38e2e5e9b0a",
+        "e5a8075a75fff885d2c238b0d1462b12b370af3d8ba81b5c1dae0d845dee0f7a",
         "58c83803799e1c2939a43603844aa8b75de8ecd8812af3200f6a2023c0f4fa34"
       ]
     },
-    "signature" : "0f247d3c9db4e762c9a2121e66fa8ed6fb4832d7542c57a89cbf1b52fd28f3e0",
+    "signature" : "d72a0bf15afeedd9346f7e7e2e92e3a8fa6b60a50da36d3e723369dded30faa1",
     "type" : "project"
   },
   {
@@ -588,6 +612,15 @@
 
               ],
               "removeHeadersOnCopy" : "false"
+            },
+            {
+              "codeSignOnCopy" : "false",
+              "fileReference" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_2::REF_3",
+              "guid" : "PACKAGE-PRODUCT:bookmarksharecore_BookmarkShareCoreTests.BookmarkShareCoreTests::BUILDPHASE_0::3",
+              "platformFilters" : [
+
+              ],
+              "removeHeadersOnCopy" : "false"
             }
           ],
           "guid" : "PACKAGE-PRODUCT:bookmarksharecore_BookmarkShareCoreTests.BookmarkShareCoreTests::BUILDPHASE_0",
@@ -631,7 +664,7 @@
       "productTypeIdentifier" : "com.apple.product-type.bundle.unit-test",
       "type" : "standard"
     },
-    "signature" : "5ac7eaea3d1a0829c1b2ea857480d2540a7ee0d910618869dbddaecf44d28284",
+    "signature" : "11d516705b9f443ef807c107ddf16413ae2438f8af99859734ddf644ae006edb",
     "type" : "target"
   },
   {
@@ -1026,6 +1059,15 @@
 
               ],
               "removeHeadersOnCopy" : "false"
+            },
+            {
+              "codeSignOnCopy" : "false",
+              "fileReference" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_3::REF_7",
+              "guid" : "PACKAGE-TARGET:BookmarkShareCore::BUILDPHASE_0::7",
+              "platformFilters" : [
+
+              ],
+              "removeHeadersOnCopy" : "false"
             }
           ],
           "guid" : "PACKAGE-TARGET:BookmarkShareCore::BUILDPHASE_0",
@@ -1052,7 +1094,7 @@
       "productTypeIdentifier" : "org.swift.product-type.library.static",
       "type" : "standard"
     },
-    "signature" : "e348f845cdcbeb48b9cc34b56e08f97c9bf0dfd0bd43dda8c359663e0189e9da",
+    "signature" : "fb348d3735a44e5564e08bbdf29fadb90882e423f1e4fb2fb3a6e38e2e5e9b0a",
     "type" : "target"
   },
   {
@@ -1384,6 +1426,15 @@
 
               ],
               "removeHeadersOnCopy" : "false"
+            },
+            {
+              "codeSignOnCopy" : "false",
+              "fileReference" : "PACKAGE:bookmarksharecore::MAINGROUP::REF_4::REF_7",
+              "guid" : "PACKAGE-TARGET:BookmarkShareCore-5EA11B6605A664C3-dynamic::BUILDPHASE_0::7",
+              "platformFilters" : [
+
+              ],
+              "removeHeadersOnCopy" : "false"
             }
           ],
           "guid" : "PACKAGE-TARGET:BookmarkShareCore-5EA11B6605A664C3-dynamic::BUILDPHASE_0",
@@ -1409,7 +1460,7 @@
       "productTypeIdentifier" : "com.apple.product-type.library.dynamic",
       "type" : "standard"
     },
-    "signature" : "998936ab4e5057a3746d8a378c44d5d12044633cc48c94b1568627132b974416",
+    "signature" : "e5a8075a75fff885d2c238b0d1462b12b370af3d8ba81b5c1dae0d845dee0f7a",
     "type" : "target"
   },
   {

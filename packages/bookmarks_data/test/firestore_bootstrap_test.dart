@@ -43,4 +43,43 @@ void main() {
     verify(() => fs.useFirestoreEmulator('localhost', 8080)).called(1);
     captured();
   });
+
+  group('clearLocalCache', () {
+    test('terminates, then clears persistence', () async {
+      when(() => fs.terminate()).thenAnswer((_) async {});
+      when(() => fs.clearPersistence()).thenAnswer((_) async {});
+
+      await FirestoreBootstrap.clearLocalCache(fs, isWeb: false);
+
+      verifyInOrder([() => fs.terminate(), () => fs.clearPersistence()]);
+    });
+
+    test('tolerates a failing terminate and still clears', () async {
+      when(() => fs.terminate()).thenThrow(StateError('boom'));
+      when(() => fs.clearPersistence()).thenAnswer((_) async {});
+
+      await FirestoreBootstrap.clearLocalCache(fs, isWeb: false);
+
+      verify(() => fs.clearPersistence()).called(1);
+    });
+
+    test('tolerates a failing clearPersistence', () async {
+      when(() => fs.terminate()).thenAnswer((_) async {});
+      when(() => fs.clearPersistence()).thenAnswer((_) async {
+        throw StateError('boom');
+      });
+
+      await expectLater(
+        FirestoreBootstrap.clearLocalCache(fs, isWeb: false),
+        completes,
+      );
+    });
+
+    test('leaves the web instance alone (memory-only, not reusable)', () async {
+      await FirestoreBootstrap.clearLocalCache(fs, isWeb: true);
+
+      verifyNever(() => fs.terminate());
+      verifyNever(() => fs.clearPersistence());
+    });
+  });
 }

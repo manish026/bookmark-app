@@ -21,7 +21,7 @@ service cloud.firestore {
         && (!('id' in d) || d.id == id)
         && d.url is string
         && d.url.size() >= 1 && d.url.size() <= 2048
-        && (d.url.matches('http://.*') || d.url.matches('https://.*'))
+        && d.url.matches('(?i)https?://.*')
         && d.normalizedUrl is string && d.normalizedUrl.size() <= 2048
         && d.source in ['youtube', 'reddit', 'instagram', 'substack', 'x', 'web']
         && d.metadataStatus in ['pending', 'complete', 'partial', 'failed']

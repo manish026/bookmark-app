@@ -71,9 +71,9 @@ void main() {
     // that the intake swallows.
     final received = <String>[];
     PlatformShareIntake().onShare.listen(
-          received.add,
-          onError: (Object e) => fail('unexpected error: $e'),
-        );
+      received.add,
+      onError: (Object e) => fail('unexpected error: $e'),
+    );
     await pumpEventQueue();
     expect(received, isEmpty);
   });

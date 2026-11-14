@@ -14,13 +14,16 @@ class SaveBookmark {
     required BookmarkRepository repository,
     required MetadataFetcher metadata,
     DateTime Function() now = DateTime.now,
+    bool fetchMetadata = true,
   }) : _repository = repository,
        _metadata = metadata,
-       _now = now;
+       _now = now,
+       _fetchMetadata = fetchMetadata;
 
   final BookmarkRepository _repository;
   final MetadataFetcher _metadata;
   final DateTime Function() _now;
+  final bool _fetchMetadata;
 
   /// Saves [rawUrl]. [InvalidUrl] if it is not http(s). Returns the latest
   /// stored bookmark.
@@ -48,8 +51,9 @@ class SaveBookmark {
     final stored = upserted.valueOrNull;
     if (stored == null) return upserted;
     // A duplicate that was already enriched must not be downgraded.
-    if (stored.metadataStatus != MetadataStatus.pending)
+    if (!_fetchMetadata || stored.metadataStatus != MetadataStatus.pending) {
       return Result.ok(stored);
+    }
 
     final fetched = await _metadata.fetch(uri);
     final patch = patchFromFetch(

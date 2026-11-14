@@ -36,6 +36,16 @@
     "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests.swiftdeps",
     "swiftmodule" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/FirestoreAndInboxTests~partial.swiftmodule"
   },
+  "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/Tests/BookmarkShareCoreTests/RestContractFixtureTests.swift" : {
+    "const-values" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/RestContractFixtureTests.swiftconstvalues",
+    "dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/RestContractFixtureTests.d",
+    "diagnostics" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/RestContractFixtureTests.dia",
+    "index-unit-output-path" : "/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/RestContractFixtureTests.o",
+    "llvm-bc" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/RestContractFixtureTests.bc",
+    "object" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/RestContractFixtureTests.o",
+    "swift-dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/RestContractFixtureTests.swiftdeps",
+    "swiftmodule" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/RestContractFixtureTests~partial.swiftmodule"
+  },
   "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/Tests/BookmarkShareCoreTests/UrlNormalizerTests.swift" : {
     "const-values" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.swiftconstvalues",
     "dependencies" : "/Users/manish/Documents/Bookmark/native/BookmarkShareCore/.build/out/Intermediates.noindex/BookmarkShareCore.build/Debug/BookmarkShareCoreTests-p.build/Objects-normal/arm64/UrlNormalizerTests.d",

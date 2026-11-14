@@ -30,4 +30,36 @@ abstract final class FirestoreBootstrap {
       firestore.useFirestoreEmulator(emulatorHost, emulatorPort);
     }
   }
+
+  /// Drops everything Firestore cached on this device so the next user
+  /// cannot see the previous user's data (design 6.3). Call after sign-out.
+  ///
+  /// Terminates the instance, then clears its persisted cache. Each step is
+  /// best-effort: sign-out has already happened and must not fail here.
+  ///
+  /// The instance stays usable afterwards on mobile and macOS: terminating
+  /// drops the native client, and the next call lazily rebuilds it from the
+  /// settings [configure] stored on the Dart instance (including the
+  /// emulator host). On web the call does nothing: [configure] disables
+  /// persistence there, so the cache is memory-only and evicted when the
+  /// signed-in scope's listeners go away, while a terminated web instance
+  /// cannot be reused until a reload.
+  ///
+  /// [isWeb] exists for tests; it defaults to the real platform.
+  static Future<void> clearLocalCache(
+    FirebaseFirestore firestore, {
+    bool isWeb = kIsWeb,
+  }) async {
+    if (isWeb) return;
+    try {
+      await firestore.terminate();
+    } on Object catch (_) {
+      // Already terminated or never started; clearing below may still work.
+    }
+    try {
+      await firestore.clearPersistence();
+    } on Object catch (_) {
+      // Best effort; the data is protected by Firestore rules per uid.
+    }
+  }
 }

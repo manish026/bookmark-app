@@ -69,6 +69,13 @@ final class FirestoreRestClientTests: XCTestCase {
         XCTAssertEqual(outcome, .alreadyExisted)
     }
 
+    func testPreconditionFailed412IsSuccess() async throws {
+        // FIRESTORE_SCHEMA.md: HTTP 409/412 on the exists=false precondition means it already exists.
+        let client = FirestoreRestClient(projectId: "p", transport: FakeTransport(.status(412, "")))
+        let outcome = try await client.createIfAbsent(uid: "u", idToken: "t", bookmark: bookmark)
+        XCTAssertEqual(outcome, .alreadyExisted)
+    }
+
     func testAlreadyExistsIsSuccessViaErrorStatus() async throws {
         let body = #"{"error":{"code":409,"message":"Document already exists","status":"ALREADY_EXISTS"}}"#
         let client = FirestoreRestClient(projectId: "p", transport: FakeTransport(.status(400, body)))
@@ -99,6 +106,12 @@ final class InboxStoreTests: XCTestCase {
             InboxEntry(url: "https://b.example/", queuedAt: 2, uid: nil),
         ])
         XCTAssertEqual(try store.drain(), [])
+    }
+
+    func testDrainOnMissingDirectoryReturnsEmptyWithoutCreatingIt() throws {
+        let dir = try makeTempDirectory().appendingPathComponent("never-created", isDirectory: true)
+        XCTAssertEqual(try InboxStore(directory: dir).drain(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
 
     func testCreatesMissingDirectory() throws {

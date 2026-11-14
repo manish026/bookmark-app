@@ -10,9 +10,9 @@ class ShareRouter {
     required Future<void> Function(String url) onUrl,
     DateTime Function() now = DateTime.now,
     this.dedupeWindow = const Duration(seconds: 2),
-  })  : _intake = intake,
-        _onUrl = onUrl,
-        _now = now;
+  }) : _intake = intake,
+       _onUrl = onUrl,
+       _now = now;
 
   final ShareIntake _intake;
   final Future<void> Function(String url) _onUrl;
@@ -27,7 +27,9 @@ class ShareRouter {
   /// Delivers the initial share (if any), then subscribes to later ones.
   Future<void> start() async {
     if (_subscription != null) return;
-    _subscription = _intake.onShare.listen(_handle); // ignore: cancel_subscriptions
+    _subscription = _intake.onShare.listen(
+      _handle,
+    ); // ignore: cancel_subscriptions
     final initial = await _intake.getInitialShare();
     if (initial != null) await _handle(initial);
   }

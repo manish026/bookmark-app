@@ -144,4 +144,32 @@ void main() {
     )).valueOrNull!;
     expect(b.url, 'https://example.com/a');
   });
+
+  group('fetchMetadata: false', () {
+    late SaveBookmark noFetch;
+    setUp(() {
+      noFetch = SaveBookmark(
+        repository: repo,
+        metadata: meta,
+        now: () => clock,
+        fetchMetadata: false,
+      );
+    });
+
+    test('stores a pending bookmark without calling the fetcher', () async {
+      final r = await noFetch('https://example.com/post', SavedFrom.add);
+      final b = r.valueOrNull!;
+      expect(b.metadataStatus, MetadataStatus.pending);
+      expect(b.metadataAttempts, 0);
+      expect(b.title, isNull);
+      expect(meta.calls, isEmpty);
+      expect(repo.snapshot.single, b);
+    });
+
+    test('still rejects invalid urls', () async {
+      final r = await noFetch('javascript:alert(1)', SavedFrom.add);
+      expect(r.failureOrNull, isA<InvalidUrl>());
+      expect(repo.snapshot, isEmpty);
+    });
+  });
 }
