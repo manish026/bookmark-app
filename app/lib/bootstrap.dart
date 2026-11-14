@@ -1,6 +1,7 @@
 import 'package:auth/auth.dart';
 import 'package:bookmark_app/app.dart';
 import 'package:bookmark_app/config/app_config.dart';
+import 'package:bookmark_app/dev/emulator_google_gateway.dart';
 import 'package:bookmark_app/di/app_dependencies.dart';
 import 'package:bookmark_app/firebase_options.dart';
 import 'package:bookmark_app/share/share_intake.dart';
@@ -53,16 +54,19 @@ Future<AppDependencies> bootstrap({
   return AppDependencies.forPlatform(
     isWeb: kIsWeb,
     authRepository: FirebaseAuthRepository(
-      google: DefaultGoogleSignInGateway(
-        clientId: config.googleClientId,
-        serverClientId: config.googleServerClientId,
-      ),
+      google: config.useEmulator
+          ? EmulatorGoogleSignInGateway()
+          : DefaultGoogleSignInGateway(
+              clientId: config.googleClientId,
+              serverClientId: config.googleServerClientId,
+            ),
     ),
     pendingQueue: SharedPreferencesPendingQueue(),
     nativeMetadataFetcher: () => HttpMetadataFetcher(http.Client()),
     bookmarkRepositoryFactory: (uid) =>
         FirestoreBookmarkRepository(firestore, uid),
     shareIntake: PlatformShareIntake.new,
+    clearLocalCache: () => FirestoreBootstrap.clearLocalCache(firestore),
   );
 }
 

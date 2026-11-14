@@ -18,7 +18,19 @@ fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 host="${EMULATOR_HOST:-localhost}"
 
+# The firebase/ npm project only holds the rules-test SDKs (no CLI), so use
+# the Firebase CLI from PATH, else fetch firebase-tools through npx.
+if command -v firebase >/dev/null 2>&1; then
+  firebase_cli=(firebase)
+else
+  firebase_cli=(npx --yes firebase-tools)
+fi
+
+# The iOS/macOS Firebase SDK aborts at Firebase.initializeApp unless the API
+# key looks like a real one ("AIza" + 35 chars). The emulators accept any key,
+# so pass a well-formed placeholder (no real project is involved).
+api_key="${FIREBASE_API_KEY:-AIzaSyDemoE2eEmulatorOnlyKeyNotReal0000}"
+
 cd "$root/firebase"
-npm ci
-npx firebase emulators:exec --only auth,firestore --project demo-bookmark \
-  "cd '$root/app' && flutter test integration_test -d '$DEVICE' --dart-define=USE_EMULATOR=true --dart-define=EMULATOR_HOST=$host"
+"${firebase_cli[@]}" emulators:exec --only auth,firestore --project demo-bookmark \
+  "cd '$root/app' && flutter test integration_test -d '$DEVICE' --dart-define=USE_EMULATOR=true --dart-define=EMULATOR_HOST=$host --dart-define=FIREBASE_API_KEY=$api_key"

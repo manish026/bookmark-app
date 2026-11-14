@@ -16,11 +16,15 @@ class AppDependencies {
     required this.bookmarkRepositoryFactory,
     this.shareIntake,
     this.enrichmentEnabled = true,
+    this.fetchMetadata = true,
+    this.clearLocalCache = _noop,
   });
 
   /// Applies the platform rules: on web there is no share intake, no
   /// metadata fetching and no enrichment, and saves stay `pending` so a
   /// native client enriches them later (design 6.4, 6.5).
+  ///
+  /// [clearLocalCache] runs after sign-out (design 6.3).
   factory AppDependencies.forPlatform({
     required bool isWeb,
     required AuthRepository authRepository,
@@ -28,6 +32,7 @@ class AppDependencies {
     required MetadataFetcher Function() nativeMetadataFetcher,
     required BookmarkRepositoryFactory bookmarkRepositoryFactory,
     required ShareIntake Function() shareIntake,
+    Future<void> Function() clearLocalCache = _noop,
   }) {
     if (!isWeb) {
       return AppDependencies(
@@ -36,15 +41,17 @@ class AppDependencies {
         metadataFetcher: nativeMetadataFetcher(),
         bookmarkRepositoryFactory: bookmarkRepositoryFactory,
         shareIntake: shareIntake(),
+        clearLocalCache: clearLocalCache,
       );
     }
     return AppDependencies(
       authRepository: authRepository,
       pendingQueue: pendingQueue,
       metadataFetcher: const _NoFetchMetadataFetcher(),
-      bookmarkRepositoryFactory: (uid) =>
-          _KeepPendingRepository(bookmarkRepositoryFactory(uid)),
+      bookmarkRepositoryFactory: bookmarkRepositoryFactory,
       enrichmentEnabled: false,
+      fetchMetadata: false,
+      clearLocalCache: clearLocalCache,
     );
   }
 
@@ -66,7 +73,17 @@ class AppDependencies {
 
   /// Whether pending bookmarks are enriched in the background.
   final bool enrichmentEnabled;
+
+  /// Whether a save fetches link metadata itself. False on web, where the
+  /// save stays `pending` for a native client to enrich.
+  final bool fetchMetadata;
+
+  /// Drops locally cached user data after sign-out (design 6.3). Must not
+  /// throw for the app to behave; failures are swallowed by the caller.
+  final Future<void> Function() clearLocalCache;
 }
+
+Future<void> _noop() async {}
 
 /// Web: link previews cannot be fetched from the browser (CORS), so nothing
 /// is requested.
@@ -76,46 +93,4 @@ class _NoFetchMetadataFetcher implements MetadataFetcher {
   @override
   Future<Result<Metadata>> fetch(Uri url) async =>
       const Result.err(MetadataUnavailable('Not fetched on web'));
-}
-
-/// Web: drops metadata patches so web saves stay `pending` until a native
-/// client enriches them.
-class _KeepPendingRepository implements BookmarkRepository {
-  _KeepPendingRepository(this._inner);
-
-  final BookmarkRepository _inner;
-
-  @override
-  Future<Result<void>> applyMetadata({
-    required String id,
-    required MetadataPatch patch,
-  }) async => const Result.ok(null);
-
-  @override
-  Future<Result<void>> delete(String id) => _inner.delete(id);
-
-  @override
-  Future<Result<BookmarkPage>> fetchPage({Object? cursor, int limit = 50}) =>
-      _inner.fetchPage(cursor: cursor, limit: limit);
-
-  @override
-  Future<Result<List<Bookmark>>> findNeedingMetadata({
-    int maxAttempts = 3,
-    int limit = 10,
-  }) => _inner.findNeedingMetadata(maxAttempts: maxAttempts, limit: limit);
-
-  @override
-  Future<Result<void>> restore(Bookmark bookmark) => _inner.restore(bookmark);
-
-  @override
-  Future<Result<Bookmark>> upsert(Bookmark bookmark) => _inner.upsert(bookmark);
-
-  @override
-  Future<Result<void>> waitForPendingWrites({
-    Duration timeout = const Duration(seconds: 10),
-  }) => _inner.waitForPendingWrites(timeout: timeout);
-
-  @override
-  Stream<List<Bookmark>> watchBookmarks({int limit = 50}) =>
-      _inner.watchBookmarks(limit: limit);
 }

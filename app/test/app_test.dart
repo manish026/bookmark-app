@@ -324,6 +324,37 @@ void main() {
       expect(find.byType(SignInScreen), findsOneWidget);
     });
 
+    testWidgets('fetchMetadata off (web) leaves saves pending and fetches '
+        'nothing', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      h.fetcher.script(
+        'https://example.com/web',
+        const Ok(Metadata(title: 'Rich', imageUrl: 'https://i/x.jpg')),
+      );
+      await h.pumpApp(tester, fetchMetadata: false);
+
+      await h.share(tester, 'https://example.com/web');
+
+      final saved = h.store.snapshot.single;
+      expect(saved.metadataStatus, MetadataStatus.pending);
+      expect(saved.title, isNull);
+      expect(h.fetcher.calls, isEmpty);
+    });
+
+    testWidgets('fetchMetadata on enriches the same save', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      h.fetcher.script(
+        'https://example.com/web',
+        const Ok(Metadata(title: 'Rich', imageUrl: 'https://i/x.jpg')),
+      );
+      await h.pumpApp(tester);
+
+      await h.share(tester, 'https://example.com/web');
+
+      expect(h.store.snapshot.single.metadataStatus, MetadataStatus.complete);
+      expect(h.fetcher.calls, hasLength(1));
+    });
+
     testWidgets('a rebuild with the same uid keeps the session', (
       tester,
     ) async {
@@ -353,6 +384,53 @@ void main() {
         tester.widget<EnrichmentRunner>(find.byType(EnrichmentRunner)).enabled,
         isTrue,
       );
+    });
+  });
+
+  group('sign-out cache clearing', () {
+    testWidgets('clears the local cache once, after sign-out', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      await h.pumpApp(tester);
+      expect(h.clearCacheCalls, 0);
+
+      await tester.tap(find.byTooltip('More options'));
+      await h.settle(tester);
+      await tester.tap(find.text('Sign out'));
+      await h.settle(tester);
+
+      expect(h.auth.signOutCalls, 1);
+      expect(h.clearCacheCalls, 1);
+      expect(find.byType(SignInScreen), findsOneWidget);
+    });
+
+    testWidgets('does not clear on sign-in or while restoring the session', (
+      tester,
+    ) async {
+      h = Harness(initialState: const AuthUnknown());
+      await h.pumpApp(tester);
+      h.auth.emit(const SignedOut());
+      await h.settle(tester);
+      h.auth.emit(Harness.signedIn);
+      await h.settle(tester);
+
+      expect(h.clearCacheCalls, 0);
+    });
+
+    testWidgets('a failing clear does not break signing in again', (
+      tester,
+    ) async {
+      h = Harness(initialState: Harness.signedIn);
+      h.clearCacheFails = true;
+      await h.pumpApp(tester);
+
+      h.auth.emit(const SignedOut());
+      await h.settle(tester);
+      h.auth.emit(Harness.signedIn);
+      await h.settle(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(h.clearCacheCalls, 1);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
     });
   });
 

@@ -46,4 +46,5 @@ class AddBookmarkController extends Notifier<AddBookmarkState> {
 final addBookmarkControllerProvider =
     NotifierProvider.autoDispose<AddBookmarkController, AddBookmarkState>(
       AddBookmarkController.new,
+      dependencies: [saveBookmarkProvider],
     );

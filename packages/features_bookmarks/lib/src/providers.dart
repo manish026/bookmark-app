@@ -30,19 +30,26 @@ final currentUidProvider = Provider<String>(
   (ref) => _unimplemented('currentUidProvider'),
 );
 
+// Every provider below that reads a seam declares it in `dependencies`.
+// That makes Riverpod build it in the nearest scope overriding a seam (the
+// app's per-uid scope) instead of the root, so apps override only the seams.
+
 final saveBookmarkProvider = Provider<SaveBookmark>(
   (ref) => SaveBookmark(
     repository: ref.watch(bookmarkRepositoryProvider),
     metadata: ref.watch(metadataFetcherProvider),
   ),
+  dependencies: [bookmarkRepositoryProvider, metadataFetcherProvider],
 );
 
 final deleteBookmarkProvider = Provider<DeleteBookmark>(
   (ref) => DeleteBookmark(ref.watch(bookmarkRepositoryProvider)),
+  dependencies: [bookmarkRepositoryProvider],
 );
 
 final restoreBookmarkProvider = Provider<RestoreBookmark>(
   (ref) => RestoreBookmark(ref.watch(bookmarkRepositoryProvider)),
+  dependencies: [bookmarkRepositoryProvider],
 );
 
 final enrichPendingProvider = Provider<EnrichPendingBookmarks>(
@@ -50,6 +57,7 @@ final enrichPendingProvider = Provider<EnrichPendingBookmarks>(
     repository: ref.watch(bookmarkRepositoryProvider),
     metadata: ref.watch(metadataFetcherProvider),
   ),
+  dependencies: [bookmarkRepositoryProvider, metadataFetcherProvider],
 );
 
 /// Number of bookmarks requested from the stream; grows by [pageSize].
@@ -64,6 +72,7 @@ class BookmarkLimit extends Notifier<int> {
 
 final bookmarkLimitProvider = NotifierProvider<BookmarkLimit, int>(
   BookmarkLimit.new,
+  dependencies: [bookmarkRepositoryProvider],
 );
 
 final bookmarksProvider = StreamProvider<List<Bookmark>>(
@@ -71,4 +80,5 @@ final bookmarksProvider = StreamProvider<List<Bookmark>>(
       .watch(bookmarkRepositoryProvider)
       .watchBookmarks(limit: ref.watch(bookmarkLimitProvider)),
   retry: (_, _) => null,
+  dependencies: [bookmarkRepositoryProvider, bookmarkLimitProvider],
 );

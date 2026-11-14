@@ -80,7 +80,7 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     final deps = widget.deps;
-    _auth = _AuthListenable(deps.authRepository);
+    _auth = _AuthListenable(deps.authRepository, onSignedOut: _clearLocalCache);
     _coordinator = ShareCoordinator(
       queue: deps.pendingQueue,
       onEvent: _showEvent,
@@ -120,6 +120,12 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(_coordinator.flushPending());
     }
+  }
+
+  /// After sign-out the next user on this device must not see cached data
+  /// (design 6.3). Best effort: sign-out already succeeded.
+  void _clearLocalCache() {
+    unawaited(widget.deps.clearLocalCache().catchError((Object _) {}));
   }
 
   void _showEvent(ShareEvent event) {
@@ -216,9 +222,13 @@ class _SignInPage extends ConsumerWidget {
 /// Auth state as a [Listenable] for go_router; notifies only on real
 /// changes (state kind or uid).
 class _AuthListenable extends ChangeNotifier {
-  _AuthListenable(AuthRepository repository) : state = repository.currentState {
+  _AuthListenable(AuthRepository repository, {required this.onSignedOut})
+    : state = repository.currentState {
     _subscription = repository.watchAuthState().listen(_update);
   }
+
+  /// Called on a SignedIn -> SignedOut transition.
+  final void Function() onSignedOut;
 
   late final StreamSubscription<AuthState> _subscription;
   AuthState state;
@@ -228,8 +238,10 @@ class _AuthListenable extends ChangeNotifier {
       (SignedIn(user: final a), SignedIn(user: final b)) => a.uid == b.uid,
       (final AuthState a, final AuthState b) => a.runtimeType == b.runtimeType,
     };
+    final signedOut = state is SignedIn && next is SignedOut;
     state = next;
     if (!same) notifyListeners();
+    if (signedOut) onSignedOut();
   }
 
   @override

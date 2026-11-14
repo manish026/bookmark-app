@@ -34,6 +34,8 @@ final sessionUidProvider = Provider<String?>(
 
 /// Overrides for one signed-in session (design 6.3). The repository is
 /// built lazily inside the scope, so it can only exist for a signed-in uid.
+/// The feature providers declare `dependencies` on these seams, so Riverpod
+/// builds them in this scope without being listed here.
 List<Override> sessionOverrides(AppDependencies deps, String uid) => [
   currentUidProvider.overrideWithValue(uid),
   bookmarkRepositoryProvider.overrideWith(
@@ -48,16 +50,14 @@ List<Override> sessionOverrides(AppDependencies deps, String uid) => [
       repository: ref.watch(bookmarkRepositoryProvider),
     ),
   ),
-  // The feature providers below declare no `dependencies`, so Riverpod would
-  // mount them in the root container where the seams above are not
-  // overridden. Listing them re-mounts them inside this scope.
-  saveBookmarkProvider,
-  deleteBookmarkProvider,
-  restoreBookmarkProvider,
-  enrichPendingProvider,
-  bookmarkLimitProvider,
-  bookmarksProvider,
-  addBookmarkControllerProvider,
+  // Web saves skip the metadata fetch and stay `pending` (design 6.4).
+  saveBookmarkProvider.overrideWith(
+    (ref) => SaveBookmark(
+      repository: ref.watch(bookmarkRepositoryProvider),
+      metadata: ref.watch(metadataFetcherProvider),
+      fetchMetadata: deps.fetchMetadata,
+    ),
+  ),
 ];
 
 /// Shows [child] inside a per-uid [ProviderScope] only while signed in.

@@ -63,6 +63,15 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Future<Result<AuthUser>> signInWithGoogle() async {
+    final result = await _signInWithGoogle();
+    final failure = result.failureOrNull;
+    if (failure != null) {
+      debugPrint('[auth] Google sign-in failed: $failure');
+    }
+    return result;
+  }
+
+  Future<Result<AuthUser>> _signInWithGoogle() async {
     try {
       if (_isWeb) return Result.ok(await _firebase.signInWithGooglePopup());
       final idToken = await _google.authenticate();

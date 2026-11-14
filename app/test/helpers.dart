@@ -92,10 +92,19 @@ class Harness {
   /// Every uid the repository factory was called for.
   final factoryCalls = <String>[];
 
+  /// How many times the app asked to clear the local Firestore cache.
+  int clearCacheCalls = 0;
+
+  /// Makes the cache-clear callback fail, as a broken Firestore would.
+  bool clearCacheFails = false;
+
   static const user = FakeAuthRepository.defaultUser;
   static const signedIn = SignedIn(user);
 
-  AppDependencies deps({bool enrichmentEnabled = false}) => AppDependencies(
+  AppDependencies deps({
+    bool enrichmentEnabled = false,
+    bool fetchMetadata = true,
+  }) => AppDependencies(
     authRepository: auth,
     pendingQueue: queue,
     metadataFetcher: fetcher,
@@ -109,14 +118,25 @@ class Harness {
     },
     shareIntake: intake,
     enrichmentEnabled: enrichmentEnabled,
+    fetchMetadata: fetchMetadata,
+    clearLocalCache: () async {
+      clearCacheCalls++;
+      if (clearCacheFails) throw StateError('clear failed');
+    },
   );
 
   Future<void> pumpApp(
     WidgetTester tester, {
     bool enrichmentEnabled = false,
+    bool fetchMetadata = true,
   }) async {
     await tester.pumpWidget(
-      BookmarkApp(deps: deps(enrichmentEnabled: enrichmentEnabled)),
+      BookmarkApp(
+        deps: deps(
+          enrichmentEnabled: enrichmentEnabled,
+          fetchMetadata: fetchMetadata,
+        ),
+      ),
     );
     await settle(tester);
   }
