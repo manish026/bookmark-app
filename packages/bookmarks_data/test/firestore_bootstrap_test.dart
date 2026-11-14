@@ -70,10 +70,52 @@ void main() {
       });
 
       await expectLater(
-        FirestoreBootstrap.clearLocalCache(fs, isWeb: false),
+        FirestoreBootstrap.clearLocalCache(fs, isWeb: false, log: (_) {}),
         completes,
       );
     });
+
+    test('a failed clear is logged and retried once after terminating '
+        'again (something restarted the instance in between)', () async {
+      final logs = <String>[];
+      var clears = 0;
+      when(() => fs.terminate()).thenAnswer((_) async {});
+      when(() => fs.clearPersistence()).thenAnswer((_) async {
+        if (clears++ == 0) throw StateError('instance restarted');
+      });
+
+      await FirestoreBootstrap.clearLocalCache(fs, isWeb: false, log: logs.add);
+
+      verifyInOrder([
+        () => fs.terminate(),
+        () => fs.clearPersistence(),
+        () => fs.terminate(),
+        () => fs.clearPersistence(),
+      ]);
+      expect(clears, 2);
+      expect(logs, hasLength(1));
+      expect(logs.single, contains('instance restarted'));
+    });
+
+    test(
+      'a clear that fails twice is logged twice and not retried again',
+      () async {
+        final logs = <String>[];
+        when(() => fs.terminate()).thenAnswer((_) async {});
+        when(() => fs.clearPersistence()).thenAnswer((_) async {
+          throw StateError('boom');
+        });
+
+        await FirestoreBootstrap.clearLocalCache(
+          fs,
+          isWeb: false,
+          log: logs.add,
+        );
+
+        verify(() => fs.clearPersistence()).called(2);
+        expect(logs, hasLength(2));
+      },
+    );
 
     test('leaves the web instance alone (memory-only, not reusable)', () async {
       await FirestoreBootstrap.clearLocalCache(fs, isWeb: true);

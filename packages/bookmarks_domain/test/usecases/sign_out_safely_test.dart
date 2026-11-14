@@ -210,6 +210,108 @@ void main() {
     expect(clears, 0);
   });
 
+  group("another account's unsent writes (finding 1)", () {
+    late InMemoryUnsyncedAccountsStore marked;
+
+    setUp(() => marked = InMemoryUnsyncedAccountsStore());
+
+    SignOutSafely withMarkers() {
+      repo.onExport = () => events.add('export');
+      return SignOutSafely(
+        auth: _RecordingAuth(auth, events),
+        queue: queue,
+        repository: repo,
+        unsynced: repo,
+        flushPending: flushIntoRepo,
+        unsyncedAccounts: marked,
+        clearLocalCache: () async {
+          clears++;
+          events.add('clear');
+          repo.clearLocalCache();
+        },
+      );
+    }
+
+    test('while another account is marked, a confirmed sign-out still '
+        'exports and signs out but never clears the cache', () async {
+      marked.uids.add('account-a');
+      repo.offline = true;
+      await repo.upsert(bookmark('https://mine.com/'));
+
+      final r = await withMarkers()(uid: 'u1', force: true);
+
+      expect(r.valueOrNull, isA<SignedOutCleanly>());
+      expect(events, ['export', 'signOut']);
+      expect(clears, 0);
+      expect(queue.entries.single.uid, 'u1');
+      expect(marked.uids, {'account-a'});
+    });
+
+    test("the signing-out account's own marker does not block the clear and "
+        'is dropped once its writes were exported', () async {
+      marked.uids.add('u1');
+
+      final r = await withMarkers()(uid: 'u1');
+
+      expect(r.valueOrNull, isA<SignedOutCleanly>());
+      expect(clears, 1);
+      expect(marked.uids, isEmpty);
+    });
+
+    test('a failed export keeps the cache and marks the account, so a later '
+        "account's sign-out cannot clear its writes either", () async {
+      repo
+        ..offline = true
+        ..exportFailure = const Unknown('disk full');
+      await repo.upsert(bookmark('https://unsent.com/'));
+
+      await withMarkers()(uid: 'u1', force: true);
+
+      expect(clears, 0);
+      expect(marked.uids, {'u1'});
+    });
+
+    test('a failed sign-out marks nothing', () async {
+      auth.signOutResult = const Err(Unknown('boom'));
+      repo.exportFailure = const Unknown('disk full');
+      await withMarkers()(uid: 'u1', force: true);
+      expect(marked.uids, isEmpty);
+    });
+  });
+
+  group('flush wait (finding 7)', () {
+    test('with unsynced changes counted in the cache, the flush waits only '
+        'briefly before warning', () async {
+      repo.offline = true;
+      await repo.upsert(bookmark('https://unsent.com/'));
+
+      final r = await make()(uid: 'u1');
+
+      expect(r.valueOrNull, isA<NeedsConfirmation>());
+      expect(repo.waitTimeouts, [SignOutSafely.shortFlushWait]);
+      expect(
+        SignOutSafely.shortFlushWait,
+        lessThanOrEqualTo(const Duration(seconds: 2)),
+      );
+    });
+
+    test('with nothing counted, the flush gets the normal wait', () async {
+      await make()(uid: 'u1');
+      expect(repo.waitTimeouts, [const Duration(seconds: 10)]);
+    });
+  });
+
+  test('an unconfirmed delete counts as an unsynced change', () async {
+    final b = bookmark('https://gone.com/');
+    await repo.upsert(b);
+    repo.offline = true;
+    await repo.delete(b.id);
+
+    final r = await make()(uid: 'u1');
+
+    expect((r.valueOrNull! as NeedsConfirmation).unsyncedCount, 1);
+  });
+
   test('a failing cache clear still reports a clean sign-out', () async {
     final failing = SignOutSafely(
       auth: auth,

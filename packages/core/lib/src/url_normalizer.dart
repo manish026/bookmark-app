@@ -35,13 +35,14 @@ abstract final class UrlNormalizer {
   ///
   /// Rules: trim; the trimmed input must be at most [maxLength] UTF-16 code
   /// units; scheme must be http or https (ASCII case-insensitive) followed
-  /// by `://`; userinfo and IPv6 literals are rejected; host lowercased
+  /// by `://`; userinfo, IPv6 literals and authorities with more than one `:` are
+  /// rejected; host lowercased
   /// ASCII-only (`A`-`Z` only, and never inside an existing `%XX` escape);
   /// empty path becomes `/`; default ports (80 for http, 443 for https)
   /// removed; fragment removed; `utm_*` and [trackingParams] removed (key
   /// compared ASCII case-insensitively); remaining query segments sorted by
-  /// key, ties by whole segment, empty segments dropped; exactly one
-  /// trailing slash on the path is removed unless the path is just `/`;
+  /// key, ties by whole segment, empty segments dropped; all
+  /// trailing slashes on the path are removed unless the path is just `/`;
   /// characters below 0x21 and above 0x7E in host, path and query are
   /// percent-encoded as UTF-8 with uppercase hex; existing `%XX` escapes are
   /// kept verbatim (never decoded or re-cased). The result is ASCII-only and
@@ -78,6 +79,7 @@ abstract final class UrlNormalizer {
     var host = authority;
     int? port;
     final colon = authority.lastIndexOf(':');
+    if (colon != authority.indexOf(':')) return invalid;
     if (colon >= 0) {
       host = authority.substring(0, colon);
       final portText = authority.substring(colon + 1);
@@ -93,7 +95,7 @@ abstract final class UrlNormalizer {
     host = _encode(_lowerHost(host));
     if (port == (scheme == 'https' ? 443 : 80)) port = null;
 
-    if (path.length > 1 && path.endsWith('/')) {
+    while (path.length > 1 && path.endsWith('/')) {
       path = path.substring(0, path.length - 1);
     }
 

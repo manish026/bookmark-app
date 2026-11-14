@@ -15,6 +15,11 @@ import 'package:core/core.dart';
 /// Saves read the local cache only, never the server, so a share never
 /// blocks on the network (anti-goal 4). Nothing here throws; every error
 /// becomes a [Failure].
+///
+/// Deletes the server has not confirmed are recorded in [PendingDeletesStore]
+/// (when given), because clearing the cache on sign-out would drop them and
+/// the bookmark would return from the server; [replayPendingDeletes] issues
+/// them again at that account's next sign-in.
 final class FirestoreBookmarkRepository
     implements BookmarkRepository, UnsyncedSaves {
   /// Creates a repository for [uid].
@@ -23,10 +28,13 @@ final class FirestoreBookmarkRepository
     this.uid, {
     DateTime Function()? now,
     this.localWriteGrace = const Duration(seconds: 2),
-  }) : _now = now ?? DateTime.now;
+    PendingDeletesStore? pendingDeletes,
+  }) : _now = now ?? DateTime.now,
+       _pendingDeletes = pendingDeletes;
 
   final FirebaseFirestore _firestore;
   final DateTime Function() _now;
+  final PendingDeletesStore? _pendingDeletes;
 
   /// The signed-in user this repository is bound to.
   final String uid;
@@ -37,8 +45,14 @@ final class FirestoreBookmarkRepository
   /// Writes not yet answered by the server, settling to their error or null.
   final _inFlight = <Future<Object?>>{};
 
-  /// Rejections of writes that had already been reported as queued.
-  final _lateRejections = <Failure>[];
+  /// Rejections of writes that had already been reported as queued, not
+  /// yet reported by [waitForPendingWrites] (each is reported once).
+  final _unreported = <Failure>[];
+
+  /// The same rejections by document id, for [rejectedAmong]. An entry
+  /// stays until a new write for that id is issued, so a caller can check
+  /// its own ids even after another caller's wait consumed the report.
+  final _rejectedIds = <String, Failure>{};
 
   CollectionReference<Map<String, dynamic>> get _col =>
       _firestore.collection('users/$uid/bookmarks');
@@ -103,6 +117,7 @@ final class FirestoreBookmarkRepository
       try {
         // A merge never removes fields the stored document may already have.
         await _write(
+          bookmark.id,
           ref.set(BookmarkMapper.toMap(bookmark), SetOptions(merge: true)),
         );
       } on FirebaseException catch (e) {
@@ -128,6 +143,7 @@ final class FirestoreBookmarkRepository
   ) async {
     final updated = stored.copyWith(updatedAt: _now());
     await _write(
+      stored.id,
       ref.update({'updatedAt': Timestamp.fromDate(updated.updatedAt)}),
     );
     return updated;
@@ -160,7 +176,7 @@ final class FirestoreBookmarkRepository
         'metadataAttempts': patch.attempts,
         'updatedAt': Timestamp.fromDate(_now()),
       };
-      await _write(ref.update(update));
+      await _write(id, ref.update(update));
       return const Result.ok(null);
     } on Object catch (e) {
       return Result.err(mapFirestoreError(e));
@@ -170,7 +186,7 @@ final class FirestoreBookmarkRepository
   @override
   Future<Result<void>> delete(String id) async {
     try {
-      await _write(_col.doc(id).delete());
+      await _write(id, _col.doc(id).delete(), isDelete: true);
       return const Result.ok(null);
     } on Object catch (e) {
       return Result.err(mapFirestoreError(e));
@@ -180,7 +196,10 @@ final class FirestoreBookmarkRepository
   @override
   Future<Result<void>> restore(Bookmark bookmark) async {
     try {
-      await _write(_col.doc(bookmark.id).set(BookmarkMapper.toMap(bookmark)));
+      await _write(
+        bookmark.id,
+        _col.doc(bookmark.id).set(BookmarkMapper.toMap(bookmark)),
+      );
       return const Result.ok(null);
     } on Object catch (e) {
       return Result.err(mapFirestoreError(e));
@@ -189,8 +208,9 @@ final class FirestoreBookmarkRepository
 
   /// Also fails once with the server's verdict if a write that outlived
   /// [localWriteGrace] was rejected since the last call: Firestore resolves
-  /// its own wait for rejected writes too, so a caller that deletes local
-  /// copies after this (guest migration) would otherwise lose refused items.
+  /// its own wait for rejected writes too. Only one caller sees that report;
+  /// a caller that deletes local copies afterwards (guest migration) checks
+  /// its own ids with [rejectedAmong], which every caller sees.
   @override
   Future<Result<void>> waitForPendingWrites({
     Duration timeout = const Duration(seconds: 10),
@@ -206,11 +226,18 @@ final class FirestoreBookmarkRepository
     } on Object catch (e) {
       return Result.err(mapFirestoreError(e));
     }
-    if (_lateRejections.isEmpty) return const Result.ok(null);
-    final first = _lateRejections.first;
-    _lateRejections.clear();
+    if (_unreported.isEmpty) return const Result.ok(null);
+    final first = _unreported.first;
+    _unreported.clear();
     return Result.err(first);
   }
+
+  @override
+  Future<Result<Set<String>>> rejectedAmong(Iterable<String> ids) async =>
+      Result.ok({
+        for (final id in ids)
+          if (_rejectedIds.containsKey(id)) id,
+      });
 
   @override
   Future<Result<List<Bookmark>>> findNeedingMetadata({
@@ -237,7 +264,24 @@ final class FirestoreBookmarkRepository
   @override
   Future<Result<int>> countUnsynced() async {
     try {
-      return Result.ok((await _unsynced()).length);
+      final deletes = await _pendingDeletes?.idsFor(uid) ?? const {};
+      return Result.ok((await _unsynced()).length + deletes.length);
+    } on Object catch (e) {
+      return Result.err(mapFirestoreError(e));
+    }
+  }
+
+  @override
+  Future<Result<int>> replayPendingDeletes() async {
+    final store = _pendingDeletes;
+    if (store == null) return const Result.ok(0);
+    try {
+      final ids = await store.idsFor(uid);
+      for (final id in ids) {
+        final r = await delete(id);
+        if (!r.isOk) return Result.err(r.failureOrNull!);
+      }
+      return Result.ok(ids.length);
     } on Object catch (e) {
       return Result.err(mapFirestoreError(e));
     }
@@ -309,18 +353,49 @@ final class FirestoreBookmarkRepository
     }
   }
 
-  /// Awaits a write for [localWriteGrace]; a still-pending write is queued
-  /// locally and counts as success. If the server rejects it later, the
-  /// rejection is reported by the next [waitForPendingWrites].
-  Future<void> _write(Future<void> write) async {
+  /// Awaits a write of document [id] for [localWriteGrace]; a
+  /// still-pending write is queued locally and counts as success. If the
+  /// server rejects it later, the rejection is reported by the next
+  /// [waitForPendingWrites] and kept for [rejectedAmong].
+  ///
+  /// A delete ([isDelete]) is recorded as unconfirmed until the server
+  /// answers it; any other write of [id] cancels a recorded delete, so a
+  /// replay can never remove a bookmark that was restored or saved again.
+  Future<void> _write(
+    String id,
+    Future<void> write, {
+    bool isDelete = false,
+  }) async {
+    // Catch the outcome before any await, so a write that fails at once is
+    // never an uncaught error.
+    final outcome = write.then<Object?>((_) => null, onError: (Object e) => e);
+    final deletes = _pendingDeletes;
+    if (deletes != null) {
+      await (isDelete ? deletes.add(uid, id) : deletes.remove(uid, id));
+    }
+    _rejectedIds.remove(id);
     var queued = false;
-    final settled = write.then<Object?>((_) => null, onError: (Object e) => e);
+    final settled = outcome.then((error) async {
+      // Answered (accepted or refused): nothing left to replay. Errors
+      // without a verdict (the cache was cleared) keep the record.
+      final failure = error == null ? null : mapFirestoreError(error);
+      final answered =
+          failure == null ||
+          failure is PermissionDenied ||
+          failure is InvalidUrl;
+      if (isDelete && deletes != null && answered) {
+        await deletes.remove(uid, id);
+      }
+      return error;
+    });
     _inFlight.add(settled);
     unawaited(
       settled.then((error) {
         _inFlight.remove(settled);
         if (error != null && queued) {
-          _lateRejections.add(mapFirestoreError(error));
+          final failure = mapFirestoreError(error);
+          _unreported.add(failure);
+          _rejectedIds[id] = failure;
         }
       }),
     );

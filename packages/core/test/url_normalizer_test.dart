@@ -73,4 +73,32 @@ void main() {
       expect(UrlNormalizer.normalize(expected).valueOrNull, expected);
     }
   });
+
+  test('normalising the raw input twice equals once for every fixture row', () {
+    for (final c in fixture) {
+      final once = UrlNormalizer.normalize(c['input'] as String);
+      if (once.valueOrNull == null) {
+        expect(c['expected'], isNull, reason: c['input'] as String);
+        continue;
+      }
+      expect(
+        UrlNormalizer.normalize(once.valueOrNull!).valueOrNull,
+        once.valueOrNull,
+        reason: c['input'] as String,
+      );
+    }
+  });
+
+  test('all trailing slashes go, a lone slash stays; extra colons invalid', () {
+    expect(UrlNormalizer.normalize('https://a/x//').valueOrNull, 'https://a/x');
+    expect(UrlNormalizer.normalize('https://a///').valueOrNull, 'https://a/');
+    expect(
+      UrlNormalizer.normalize('http://\u00e9::/x').failureOrNull,
+      isA<InvalidUrl>(),
+    );
+    expect(
+      UrlNormalizer.normalize('https://a:1:2/x').failureOrNull,
+      isA<InvalidUrl>(),
+    );
+  });
 }

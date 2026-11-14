@@ -14,13 +14,8 @@ fi
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
-# The firebase/ npm project only holds the rules-test SDKs (no CLI), so use
-# the Firebase CLI from PATH, else fetch firebase-tools through npx.
-if command -v firebase >/dev/null 2>&1; then
-  firebase_cli=(firebase)
-else
-  firebase_cli=(npx --yes firebase-tools)
-fi
+# shellcheck source=lib/firebase_cli.sh
+source "$root/tool/lib/firebase_cli.sh"
 
 (cd "$root/native/BookmarkShareCore" && swift test)
 

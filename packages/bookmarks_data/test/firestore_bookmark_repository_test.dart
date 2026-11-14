@@ -544,6 +544,119 @@ void main() {
       expect((await repo.waitForPendingWrites()).isOk, isTrue);
     });
 
+    test(
+      'a late rejection stays visible per id after ANOTHER waiter '
+      'consumed the one-time report, until the id is written again',
+      () async {
+        final missing = _MockSnap();
+        when(() => missing.exists).thenReturn(false);
+        when(() => doc.get(any())).thenAnswer((_) async => missing);
+        final rejected = Completer<void>();
+        when(() => doc.set(any(), any())).thenAnswer((_) => rejected.future);
+        when(() => fs.waitForPendingWrites()).thenAnswer((_) async {});
+        final repo = mockRepo(grace: const Duration(milliseconds: 10));
+        expect((await repo.upsert(_bm('a', createdAt: t0))).isOk, isTrue);
+        rejected.completeError(ex('permission-denied'));
+
+        // A sign-out flushing the same repository sees the report first.
+        final other = await repo.waitForPendingWrites();
+        expect(other.failureOrNull, isA<PermissionDenied>());
+        // The migration's own wait no longer sees it...
+        expect((await repo.waitForPendingWrites()).isOk, isTrue);
+        // ...but its ids still tell, for as long as anyone asks.
+        expect((await repo.rejectedAmong(['a', 'b'])).valueOrNull, {'a'});
+        expect((await repo.rejectedAmong(['a'])).valueOrNull, {'a'});
+
+        when(() => doc.set(any(), any())).thenAnswer((_) async {});
+        await repo.upsert(_bm('a', createdAt: t0));
+        expect((await repo.rejectedAmong(['a'])).valueOrNull, isEmpty);
+      },
+    );
+
+    group('unconfirmed deletes', () {
+      late InMemoryPendingDeletesStore deletes;
+
+      setUp(() => deletes = InMemoryPendingDeletesStore());
+
+      FirestoreBookmarkRepository withDeletes() => FirestoreBookmarkRepository(
+        fs,
+        'u1',
+        now: () => clock,
+        localWriteGrace: const Duration(milliseconds: 10),
+        pendingDeletes: deletes,
+      );
+
+      void emptyCache() {
+        final snap = _MockQuerySnap();
+        when(() => snap.docs).thenReturn([]);
+        when(() => col.get(any())).thenAnswer((_) async => snap);
+      }
+
+      test('an offline delete is recorded and counted as unsynced until the '
+          'server confirms it', () async {
+        emptyCache();
+        final server = Completer<void>();
+        when(() => doc.delete()).thenAnswer((_) => server.future);
+        final repo = withDeletes();
+
+        expect((await repo.delete('a')).isOk, isTrue);
+        expect(await deletes.idsFor('u1'), {'a'});
+        expect((await repo.countUnsynced()).valueOrNull, 1);
+
+        server.complete();
+        await pumpEventQueue();
+        expect(await deletes.idsFor('u1'), isEmpty);
+        expect((await repo.countUnsynced()).valueOrNull, 0);
+      });
+
+      test('a delete refused at once (while the record is being written) is '
+          'reported, never an uncaught error, and not replayed', () async {
+        when(() => doc.delete())
+            .thenAnswer((_) => Future.error(ex('permission-denied')));
+        final r = await withDeletes().delete('a');
+        expect(r.failureOrNull, isA<PermissionDenied>());
+        await pumpEventQueue();
+        expect(await deletes.idsFor('u1'), isEmpty);
+      });
+
+      test('a delete the server refuses is not replayed', () async {
+        final server = Completer<void>();
+        when(() => doc.delete()).thenAnswer((_) => server.future);
+        await withDeletes().delete('a');
+        server.completeError(ex('permission-denied'));
+        await pumpEventQueue();
+        expect(await deletes.idsFor('u1'), isEmpty);
+      });
+
+      test('writing the id again (undo, re-save) cancels the pending delete, '
+          'so a replay cannot remove it', () async {
+        when(() => doc.delete()).thenAnswer((_) => Completer<void>().future);
+        when(() => doc.set(any())).thenAnswer((_) => Completer<void>().future);
+        final repo = withDeletes();
+        await repo.delete('a');
+        await repo.restore(_bm('a', createdAt: t0));
+        expect(await deletes.idsFor('u1'), isEmpty);
+      });
+
+      test('replayPendingDeletes issues every recorded delete again', () async {
+        await deletes.add('u1', 'a');
+        await deletes.add('u1', 'b');
+        await deletes.add('other', 'c');
+        when(() => doc.delete()).thenAnswer((_) async {});
+        final repo = withDeletes();
+
+        final r = await repo.replayPendingDeletes();
+
+        expect(r.valueOrNull, 2);
+        verify(() => col.doc('a')).called(1);
+        verify(() => col.doc('b')).called(1);
+        verifyNever(() => col.doc('c'));
+        await pumpEventQueue();
+        expect(await deletes.idsFor('u1'), isEmpty);
+        expect(await deletes.idsFor('other'), {'c'});
+      });
+    });
+
     test('a quick server rejection on write is reported', () async {
       final missing = _MockSnap();
       when(() => missing.exists).thenReturn(false);

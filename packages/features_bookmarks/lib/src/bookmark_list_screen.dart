@@ -349,17 +349,18 @@ class _SignOutDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 0 means links may be unsynced but their number is unknown.
+    // Changes are saved or deleted links the server has not received.
+    // 0 means some may be unsynced but their number is unknown.
     final warning = switch (count) {
       0 =>
-        'Some saved links may not have synced yet. Sign out anyway? '
-            'They will upload next time you sign in as this account.',
+        'Some changes may not have synced yet. Sign out anyway? '
+            'They will sync next time you sign in as this account.',
       1 =>
-        "1 saved link hasn't synced yet. Sign out anyway? "
-            'It will upload next time you sign in as this account.',
+        "1 change hasn't synced yet. Sign out anyway? "
+            'It will sync next time you sign in as this account.',
       _ =>
-        "$count saved links haven't synced yet. Sign out anyway? "
-            'They will upload next time you sign in as this account.',
+        "$count changes haven't synced yet. Sign out anyway? "
+            'They will sync next time you sign in as this account.',
     };
     final text = '$warning $_syncedNote';
     return AlertDialog(

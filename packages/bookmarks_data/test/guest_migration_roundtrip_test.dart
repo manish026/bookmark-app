@@ -63,6 +63,9 @@ final class _FailingAfter implements BookmarkRepository {
     int maxAttempts = 3,
     int limit = 10,
   }) => inner.findNeedingMetadata(maxAttempts: maxAttempts, limit: limit);
+  @override
+  Future<Result<Set<String>>> rejectedAmong(Iterable<String> ids) =>
+      inner.rejectedAmong(ids);
 }
 
 /// FakeFirebaseFirestore applies writes immediately but does not implement

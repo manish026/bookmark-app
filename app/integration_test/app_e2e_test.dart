@@ -11,6 +11,7 @@ import 'package:bookmarks_data/bookmarks_data.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:features_auth/features_auth.dart' show SignInScreen;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -44,6 +45,19 @@ const _goldenId =
 
 const _emptyTitle = 'Save links from anywhere';
 const _promptTitle = 'Keep your links safe and on all your devices';
+
+/// Ids of [uid]'s bookmarks in this device's Firestore cache; empty if the
+/// cache cannot serve the query.
+Future<Set<String>> cachedIds(FirebaseFirestore firestore, String uid) async {
+  try {
+    final snap = await firestore
+        .collection('users/$uid/bookmarks')
+        .get(const GetOptions(source: Source.cache));
+    return {for (final d in snap.docs) d.id};
+  } on FirebaseException {
+    return {};
+  }
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -419,13 +433,9 @@ void main() {
       // The warning counts the real unsynced items: the pending write plus
       // the drained inbox link.
       await h.tapSignOut(tester);
-      await waitFor(
-        tester,
-        find.text('Unsynced links'),
-        timeout: const Duration(seconds: 40),
-      );
+      await waitFor(tester, find.text('Unsynced links'));
       expect(
-        find.textContaining("2 saved links haven't synced yet"),
+        find.textContaining("2 changes haven't synced yet"),
         findsOneWidget,
       );
       expect(
@@ -435,6 +445,16 @@ void main() {
       expect(committed, isNotEmpty, reason: 'inbox drain was committed');
       await tapWhenReady(tester, find.text('Sign out anyway'));
       await h.waitForGuest(tester);
+      // The cache clear really happened: nothing of Alice's is left in the
+      // device's cache, not even her synced link (a clear that silently
+      // failed leaves it there). Read only after the clear finished, so the
+      // read itself cannot restart Firestore in the middle of it.
+      await pumpUntil(
+        tester,
+        () => h.cacheClears == 1,
+        reason: 'the cache clear never finished',
+      );
+      expect(await cachedIds(firestore, alice.uid), isEmpty);
 
       // Back in guest mode: the empty local list, not Alice's data. The
       // guest list may need a moment to load after the cache clear.
@@ -566,5 +586,62 @@ void main() {
     // And Bob's document is still there.
     expect((await h.rest.bookmarksOf(bob.uid)).keys, [_goldenId]);
     expect(find.text('Bob Private'), findsNothing);
+  });
+
+  testWidgets('l an account signed out by an auth error keeps its unsent '
+      "save through another account's confirmed sign-out, and it uploads "
+      'when it returns', (tester) async {
+    await start(tester);
+    final firestore = FirebaseFirestore.instance;
+    addTearDown(firestore.enableNetwork);
+    final alice = await h.createUser('revoked-a');
+    final bob = await h.createUser('other-b');
+    const unsent = 'https://e2e-revoked.example.org/unsent';
+    h.web.pages[unsent] = CannedPage(title: 'Unsent While Revoked');
+
+    await h.signInViaUi(tester, alice);
+    await firestore.disableNetwork();
+    await h.addViaUi(tester, unsent);
+    await waitFor(tester, find.text('Unsent While Revoked'));
+    await waitForAbsent(tester, find.text('Add link'));
+
+    // Not a sign-out the user confirmed (token revoked, auth error).
+    await FirebaseAuth.instance.signOut();
+    await h.waitForGuest(tester);
+    final marked = await eventually(tester, () async {
+      final uids = await h.unsyncedAccounts.load();
+      return uids.contains(alice.uid) ? uids : null;
+    }, reason: 'the unconfirmed sign-out was not recorded');
+    expect(marked, {alice.uid});
+    expect(h.cacheClears, 0);
+
+    // Bob signs in and out on the same device, with nothing unsynced.
+    await firestore.enableNetwork();
+    await h.signInViaUi(tester, bob);
+    await h.tapSignOut(tester);
+    await h.waitForGuest(tester);
+    expect(find.text('Unsynced links'), findsNothing);
+    expect(h.cacheClears, 0, reason: "Alice's unsent write is in the cache");
+    expect(await h.unsyncedAccounts.load(), {alice.uid});
+    expect(await h.rest.bookmark(alice.uid, idFor(unsent)), isNull);
+
+    // Alice returns: Firestore sends her kept write; the mark goes.
+    await h.signInViaUi(tester, alice);
+    final doc = await eventually(
+      tester,
+      () => h.rest.bookmark(alice.uid, idFor(unsent)),
+      reason: "Alice's unsent write never reached Firestore",
+    );
+    expect(doc['url'], unsent);
+    await eventually(tester, () async {
+      final uids = await h.unsyncedAccounts.load();
+      return uids.isEmpty ? true : null;
+    }, reason: "Alice's mark was never removed");
+    expect(await h.rest.bookmarksOf(bob.uid), isEmpty);
+
+    // With no account marked, a confirmed sign-out clears the cache again.
+    await h.tapSignOut(tester);
+    await h.waitForGuest(tester);
+    await pumpUntil(tester, () => h.cacheClears == 1, reason: 'no clear');
   });
 }

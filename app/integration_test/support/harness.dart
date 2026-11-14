@@ -56,7 +56,8 @@ class Harness {
 
   /// Clears the emulators and every piece of device state the app keeps
   /// (guest store, prompt counters, untagged and guest-tagged queue
-  /// entries), signs out, and wires a fresh dependency set. The soft sign-in
+  /// entries, unsynced-account marks, refused guest links), signs out, and
+  /// wires a fresh dependency set. The soft sign-in
   /// prompt starts fresh when [prompt] is true, otherwise it is turned off
   /// ("don't ask again") so it cannot cover the list. Call
   /// [initFirebaseForEmulators] first.
@@ -81,6 +82,14 @@ class Harness {
     for (final bookmark in existing.valueOrNull?.items ?? const <Bookmark>[]) {
       await local.delete(bookmark.id);
     }
+    // A mark left by an earlier test would keep every later sign-out from
+    // clearing the cache. (Unconfirmed deletes are per uid, and every test
+    // uses fresh accounts.)
+    final marks = SharedPreferencesUnsyncedAccountsStore();
+    for (final uid in await marks.load()) {
+      await marks.remove(uid);
+    }
+    await SharedPreferencesSkippedGuestLinksStore().save({});
     final prompts = SharedPreferencesPromptStateStore();
     await prompts.save(SignInPromptState(dismissedForever: !prompt));
     return Harness._(
@@ -110,6 +119,13 @@ class Harness {
   /// Every uid the Firestore repository factory was called for.
   final List<String> factoryCalls = [];
 
+  /// Cache clears that finished.
+  int cacheClears = 0;
+
+  /// The real device stores the app uses.
+  final unsyncedAccounts = SharedPreferencesUnsyncedAccountsStore();
+  final pendingDeletes = SharedPreferencesPendingDeletesStore();
+
   /// Share sheet driven by the test.
   final FakeShareIntake shares = FakeShareIntake();
 
@@ -133,13 +149,21 @@ class Harness {
     ),
     bookmarkRepositoryFactory: (uid) {
       factoryCalls.add(uid);
-      return FirestoreBookmarkRepository(FirebaseFirestore.instance, uid);
+      return FirestoreBookmarkRepository(
+        FirebaseFirestore.instance,
+        uid,
+        pendingDeletes: pendingDeletes,
+      );
     },
     shareIntake: () => shares,
     localBookmarkRepository: local,
     promptStateStore: prompts,
-    clearLocalCache: () =>
-        FirestoreBootstrap.clearLocalCache(FirebaseFirestore.instance),
+    unsyncedAccountsStore: unsyncedAccounts,
+    skippedGuestLinksStore: SharedPreferencesSkippedGuestLinksStore(),
+    clearLocalCache: () async {
+      await FirestoreBootstrap.clearLocalCache(FirebaseFirestore.instance);
+      cacheClears++;
+    },
   );
 
   /// Creates a unique emulator account named after [label].

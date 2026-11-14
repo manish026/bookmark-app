@@ -54,6 +54,7 @@ Future<AppDependencies> bootstrap({
   }
 
   final firestore = FirebaseFirestore.instance;
+  final pendingDeletes = SharedPreferencesPendingDeletesStore();
   if (config.useEmulator) {
     await FirebaseAuth.instance.useAuthEmulator(
       config.emulatorHost,
@@ -78,13 +79,18 @@ Future<AppDependencies> bootstrap({
     ),
     pendingQueue: SharedPreferencesPendingQueue(),
     nativeMetadataFetcher: () => HttpMetadataFetcher(createSafeHttpClient()),
-    bookmarkRepositoryFactory: (uid) =>
-        FirestoreBookmarkRepository(firestore, uid),
+    bookmarkRepositoryFactory: (uid) => FirestoreBookmarkRepository(
+      firestore,
+      uid,
+      pendingDeletes: pendingDeletes,
+    ),
     shareIntake: PlatformShareIntake.new,
     // Guest mode (design 6.10): one device-local store for the app's
     // lifetime, on SharedPreferences (browser storage on web).
     localBookmarkRepository: LocalBookmarkRepository(),
     promptStateStore: SharedPreferencesPromptStateStore(),
+    unsyncedAccountsStore: SharedPreferencesUnsyncedAccountsStore(),
+    skippedGuestLinksStore: SharedPreferencesSkippedGuestLinksStore(),
     clearLocalCache: () => FirestoreBootstrap.clearLocalCache(firestore),
   );
 }

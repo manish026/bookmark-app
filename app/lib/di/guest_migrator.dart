@@ -10,43 +10,80 @@ import 'package:flutter/foundation.dart';
 /// Runs are serialised, so two session starts never upload at the same time;
 /// a later run waits for the earlier one and then finds only what is left.
 /// The upload only counts as confirmed while [uid] is still the signed-in
-/// user, so signing out (or switching accounts) mid-upload keeps the guest
-/// data for the next session start instead of deleting it.
+/// user (and the session still wants it), so signing out or switching
+/// accounts mid-upload keeps the unconfirmed guest links for the next
+/// session start instead of deleting them. Links are uploaded in batches and
+/// each batch is removed from the guest store as soon as it is confirmed, so
+/// an interrupted run never leaves behind links the account already has.
 ///
-/// Guest links left behind (upload failed, refused, or the session ended
-/// first) stay the guest's own: after a sign-out they show in the guest list
-/// (the app says why), and they upload into whichever account signs in next.
-/// Each link is uploaded once; nothing is deleted before it is confirmed.
+/// Guest links the backend permanently refused (rules, invalid or over-long
+/// URL) are remembered on the device in [SkippedGuestLinksStore] and never
+/// sent again; they stay in the guest list until the user removes them, and
+/// are forgotten once the guest store no longer holds them. Other guest
+/// links left behind (upload failed or the session ended first) stay the
+/// guest's own: after a sign-out they show in the guest list (the app says
+/// why), and they upload into whichever account signs in next. Nothing is
+/// deleted before it is confirmed.
 class GuestMigrator {
   /// Creates a migrator for the device's guest store [local].
   GuestMigrator({
     required BookmarkRepository local,
     required AuthRepository auth,
+    required SkippedGuestLinksStore skipped,
     void Function(int count)? onMigrated,
   }) : _local = local,
        _auth = auth,
+       _skipped = skipped,
        _onMigrated = onMigrated;
 
   final BookmarkRepository _local;
   final AuthRepository _auth;
+  final SkippedGuestLinksStore _skipped;
   final void Function(int count)? _onMigrated;
   Future<void> _tail = Future.value();
 
   /// Uploads the guest store into [remote], the repository of [uid].
+  /// [isCurrent] says whether the session that asked still wants the run
+  /// (false once it was torn down).
   ///
-  /// Null when there was nothing to do (empty guest store, or [uid] is no
-  /// longer signed in); otherwise the number migrated or the failure.
-  Future<Result<int>?> migrate(String uid, BookmarkRepository remote) {
-    final run = _tail.then((_) => _migrateOnce(uid, remote));
+  /// Null when there was nothing to do (no guest links left to send, or
+  /// [uid] is no longer signed in); otherwise the number migrated or the
+  /// failure.
+  Future<Result<int>?> migrate(
+    String uid,
+    BookmarkRepository remote, {
+    bool Function()? isCurrent,
+  }) {
+    final run = _tail.then((_) => _migrateOnce(uid, remote, isCurrent));
     _tail = run.then<void>((_) {}, onError: (Object _) {});
     return run;
   }
 
-  /// Whether the guest store still holds links (none uploaded yet, or some
-  /// whose upload failed or was refused).
-  Future<bool> hasGuestBookmarks() async {
-    final probe = await _local.fetchPage(limit: 1);
-    return probe.valueOrNull?.items.isNotEmpty ?? false;
+  /// Whether the guest store still holds links worth sending (none
+  /// uploaded yet, or some whose upload failed). Refused links do not count.
+  Future<bool> hasGuestBookmarks() async =>
+      (await guestLinkCounts()).waiting > 0;
+
+  /// Guest links still to be uploaded ([waiting]) and those the backend
+  /// refused and that stay on this device ([refused]).
+  Future<({int waiting, int refused})> guestLinkCounts() async {
+    final ids = await _guestIds();
+    if (ids == null) return (waiting: 0, refused: 0);
+    final refused = (await _skipped.load()).intersection(ids);
+    return (waiting: ids.length - refused.length, refused: refused.length);
+  }
+
+  /// Every id in the guest store; null if it cannot be read.
+  Future<Set<String>?> _guestIds() async {
+    final ids = <String>{};
+    Object? cursor;
+    do {
+      final page = (await _local.fetchPage(cursor: cursor)).valueOrNull;
+      if (page == null) return null;
+      ids.addAll(page.items.map((b) => b.id));
+      cursor = page.nextCursor;
+    } while (cursor != null);
+    return ids;
   }
 
   bool _isActive(String uid) => switch (_auth.currentState) {
@@ -57,21 +94,32 @@ class GuestMigrator {
   Future<Result<int>?> _migrateOnce(
     String uid,
     BookmarkRepository remote,
+    bool Function()? isCurrent,
   ) async {
-    if (!_isActive(uid)) return null;
-    final probe = await _local.fetchPage(limit: 1);
-    if (probe.valueOrNull?.items.isEmpty ?? false) return null;
+    bool active() => _isActive(uid) && (isCurrent?.call() ?? true);
+    if (!active()) return null;
+    final ids = await _guestIds();
+    if (ids == null || ids.isEmpty) return null;
+    final known = await _skipped.load();
+    // Forget refusals of links the guest store no longer holds.
+    final remembered = known.intersection(ids);
+    if (remembered.length != known.length) await _skipped.save(remembered);
+    if (ids.difference(remembered).isEmpty) return null;
+
     final result = await MigrateGuestBookmarks(
       local: _local,
-      remote: _WhileSignedIn(remote, () => _isActive(uid)),
-    )();
+      remote: _WhileSignedIn(remote, active),
+    ).callDetailed(exclude: remembered);
     switch (result) {
-      case Ok<int>(:final value):
-        if (value > 0) _onMigrated?.call(value);
-      case Err<int>(:final failure):
+      case Ok(:final value):
+        if (value.skippedIds.isNotEmpty) {
+          await _skipped.save({...remembered, ...value.skippedIds});
+        }
+        if (value.migrated > 0) _onMigrated?.call(value.migrated);
+      case Err(:final failure):
         debugPrint('Guest migration failed, will retry: $failure');
     }
-    return result;
+    return result.map((r) => r.migrated);
   }
 }
 
@@ -98,9 +146,13 @@ class _WhileSignedIn implements BookmarkRepository {
   }) async {
     if (!_active()) return _ended;
     final flushed = await _inner.waitForPendingWrites(timeout: timeout);
-    if (!flushed.isOk) return flushed;
-    return _active() ? flushed : _ended;
+    if (!_active()) return _ended;
+    return flushed;
   }
+
+  @override
+  Future<Result<Set<String>>> rejectedAmong(Iterable<String> ids) async =>
+      _active() ? _inner.rejectedAmong(ids) : _ended;
 
   @override
   Future<Result<void>> applyMetadata({

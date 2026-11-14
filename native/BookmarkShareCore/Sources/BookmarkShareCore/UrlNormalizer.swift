@@ -15,13 +15,13 @@ import Foundation
 ///
 /// Rules: trim (Unicode White_Space plus U+FEFF, as Dart `String.trim`); the
 /// trimmed input must be at most `maxLength` UTF-16 code units; scheme must be
-/// http or https (ASCII case-insensitive) followed by `://`; userinfo and IPv6
-/// literals are rejected; host lowercased ASCII-only (`A`-`Z` only, and never
+/// http or https (ASCII case-insensitive) followed by `://`; userinfo, IPv6
+/// literals and authorities with more than one `:` are rejected; host lowercased ASCII-only (`A`-`Z` only, and never
 /// inside an existing `%XX` escape); empty path becomes `/`; default ports (80
 /// for http, 443 for https) removed; fragment removed; `utm_*` and
 /// `trackingParams` removed (key compared ASCII case-insensitively); remaining
 /// query segments sorted by key, ties by whole segment, empty segments
-/// dropped; exactly one trailing slash on the path is removed unless the path
+/// dropped; all trailing slashes on the path are removed unless the path
 /// is just `/`; characters below 0x21 and above 0x7E in host, path and query
 /// are percent-encoded as UTF-8 with uppercase hex; existing `%XX` escapes are
 /// kept verbatim. The result is ASCII-only and is rejected when longer than
@@ -86,6 +86,7 @@ public enum UrlNormalizer {
         var host = authority
         var port: Int?
         if let colon = authority.lastIndex(of: ":") {
+            guard authority.firstIndex(of: ":") == colon else { return nil }
             host = Array(authority[..<colon])
             let portText = authority[(colon + 1)...]
             if !portText.isEmpty {
@@ -99,7 +100,7 @@ public enum UrlNormalizer {
         let encodedHost = encode(lowerHost(host))
         if port == (isHttps ? 443 : 80) { port = nil }
 
-        if path.count > 1 && path.last == "/" { path.removeLast() }
+        while path.count > 1 && path.last == "/" { path.removeLast() }
 
         var segments: [(key: [UInt8], segment: String)] = []
         for segment in query.split(separator: "&", omittingEmptySubsequences: true) {

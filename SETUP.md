@@ -351,15 +351,15 @@ All from the repo root unless noted. `DEVICE` ids come from `flutter devices`.
 | Command | What it does | Needs |
 |---|---|---|
 | `tool/check.sh` | `flutter pub get`, `dart format` check, `flutter analyze --fatal-infos --fatal-warnings`, then unit tests for `app` and every package | Flutter |
-| `tool/rules_test.sh` | Firestore rules tests on the emulator (`npm ci`, then `emulators:exec` + `npm test`) | Node 20, Java 17 |
+| `tool/rules_test.sh` | Firestore rules tests on the emulator (`npm ci`, then `emulators:exec` + `npm test`) | Node 20, Java 21 |
 | `tool/swift_test.sh` | `swift test` in `native/BookmarkShareCore` | macOS, Swift toolchain |
-| `tool/rest_contract_test.sh` | Swift REST client requests replayed against the Auth + Firestore emulators and real rules | macOS only, Node, Java |
-| `DEVICE=<id> tool/e2e.sh` | App e2e flows against the emulators (`USE_EMULATOR=true`) | A device or simulator, Node, Java |
+| `tool/rest_contract_test.sh` | Swift REST client requests replayed against the Auth + Firestore emulators and real rules | macOS only, Node, Java 21 |
+| `DEVICE=<id> tool/e2e.sh` | App e2e flows against the emulators (`USE_EMULATOR=true`) | A device or simulator, Node, Java 21 |
 | `DEVICE=emulator-5554 EMULATOR_HOST=10.0.2.2 tool/e2e.sh` | Same on the Android emulator | Android emulator |
 | `DEVICE=<id> tool/data_integration_test.sh` | Firestore repository integration test against the emulators | Same as e2e |
 | `tool/android_unit_test.sh` | `./gradlew testDebugUnitTest` in `app/android` | Java 17, Android SDK |
 
-The scripts use the `firebase` CLI from `PATH`, else `npx --yes firebase-tools`.
+The scripts use the `firebase` CLI from `PATH`, else `npx --yes firebase-tools@<pinned version>` (the pinned version, currently 15.36.0, lives in `tool/lib/firebase_cli.sh`). The emulators need **Java 21 or newer** (the current Firebase CLI refuses older versions); the Android Gradle unit-test script still uses Java 17.
 All of these use the emulator project `demo-bookmark`; none touch your real
 project. CI (`.github/workflows/ci.yaml`) runs the same scripts plus
 `flutter build web --release` and unsigned iOS/macOS builds. It has **not**

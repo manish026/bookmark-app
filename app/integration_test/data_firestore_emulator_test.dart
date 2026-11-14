@@ -7,6 +7,7 @@
 
 import 'dart:async';
 
+import 'package:bookmark_app/di/session_host.dart' show SessionState;
 import 'package:bookmarks_data/bookmarks_data.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:bookmarks_domain/testing.dart';
@@ -90,8 +91,12 @@ void main() {
   late FirebaseFirestore firestore;
   late String uid;
   late FirestoreBookmarkRepository repo;
+  late SharedPreferencesPendingDeletesStore deletes;
   final stamp = DateTime.now().microsecondsSinceEpoch;
   final email = 'owner-$stamp@example.com';
+  final otherEmail = 'other-$stamp@example.com';
+  late String otherUid;
+  final marks = SharedPreferencesUnsyncedAccountsStore();
 
   Future<void> signInOwner() async {
     if (FirebaseAuth.instance.currentUser?.uid == uid) return;
@@ -123,11 +128,24 @@ void main() {
       password: _password,
     );
     uid = cred.user!.uid;
+    final other = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: otherEmail,
+      password: _password,
+    );
+    otherUid = other.user!.uid;
+    await FirebaseAuth.instance.signOut();
   });
 
   setUp(() async {
     await signInOwner();
-    repo = FirestoreBookmarkRepository(firestore, uid);
+    deletes = SharedPreferencesPendingDeletesStore();
+    for (final id in await deletes.idsFor(uid)) {
+      await deletes.remove(uid, id);
+    }
+    for (final marked in await marks.load()) {
+      await marks.remove(marked);
+    }
+    repo = FirestoreBookmarkRepository(firestore, uid, pendingDeletes: deletes);
   });
 
   tearDownAll(() async {
@@ -332,9 +350,18 @@ void main() {
     expect(entry.uid, uid);
 
     // Same account signs in again (the cleared instance is fresh and
-    // online): the queue flushes into it.
+    // online). Everything Firestore itself still had for it is flushed
+    // first: the save must not be on the server yet, or the cache clear
+    // failed and the pending write survived in it.
     await signInOwner();
     final again = FirestoreBookmarkRepository(firestore, uid);
+    expect((await again.waitForPendingWrites()).isOk, isTrue);
+    expect(
+      (await serverDocs()).containsKey(b.id),
+      isFalse,
+      reason: 'the cleared cache must not have kept the pending write',
+    );
+    // Now the queue flushes into it.
     final flushed = await FlushPendingShares(
       queue: queue,
       save: SaveBookmark(
@@ -349,5 +376,118 @@ void main() {
     final doc = (await serverDocs())[b.id];
     expect(doc, isNotNull);
     expect(doc!['url'], b.url);
+  });
+
+  testWidgets('finding 1 (second review): account A signed out by an auth '
+      "error keeps its unsent write through B's confirmed sign-out, and it "
+      'uploads when A returns', (_) async {
+    final session = SessionState(
+      _EmulatorAuth(),
+      onUnconfirmedSignOut: (u) => unawaited(marks.add(u)),
+    );
+    addTearDown(session.dispose);
+    final b = _bookmark('revoked', DateTime.utc(2026, 11, 14, 8));
+    var clears = 0;
+
+    await firestore.disableNetwork();
+    expect((await repo.upsert(b)).isOk, isTrue);
+
+    // Not a confirmed sign-out: A's write stays in Firestore's cache.
+    await FirebaseAuth.instance.signOut();
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!(await marks.load()).contains(uid)) {
+      if (DateTime.now().isAfter(deadline)) fail('A was never marked');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await firestore.enableNetwork();
+
+    // B signs in on the same device and confirms a sign-out.
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: otherEmail,
+      password: _password,
+    );
+    final repoB = FirestoreBookmarkRepository(firestore, otherUid);
+    final outB = await SignOutSafely(
+      auth: session.confirmedSignOutAuth(_EmulatorAuth(), otherUid),
+      queue: InMemoryPendingQueue(),
+      repository: repoB,
+      unsynced: repoB,
+      unsyncedAccounts: marks,
+      clearLocalCache: () async {
+        clears++;
+        await FirestoreBootstrap.clearLocalCache(firestore);
+      },
+    )(uid: otherUid);
+    expect(outB.valueOrNull, isA<SignedOutCleanly>());
+    expect(FirebaseAuth.instance.currentUser, isNull);
+    expect(clears, 0, reason: "A's unsent write lives only in the cache");
+    expect(await marks.load(), {uid});
+
+    // A returns: Firestore sends the write it kept; settling unmarks A.
+    await signInOwner();
+    final again = FirestoreBookmarkRepository(firestore, uid);
+    final settled = await SettleSignedInAccount(
+      repository: again,
+      accounts: marks,
+      unsynced: again,
+    )(uid);
+    expect(settled.isOk, isTrue);
+    expect(await marks.load(), isEmpty);
+    final doc = (await serverDocs())[b.id];
+    expect(doc, isNotNull, reason: "A's unsent write was lost");
+    expect(doc!['url'], b.url);
+  });
+
+  testWidgets('finding 5: a delete made offline survives a confirmed '
+      'sign-out (cache cleared) and is replayed at the next sign-in', (
+    _,
+  ) async {
+    final b = _bookmark('deleted-offline', DateTime.utc(2026, 11, 14, 7));
+    expect((await repo.upsert(b)).isOk, isTrue);
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+    expect((await serverDocs()).containsKey(b.id), isTrue);
+
+    await firestore.disableNetwork();
+    expect((await repo.delete(b.id)).isOk, isTrue);
+    expect(await deletes.idsFor(uid), {b.id});
+    final queue = InMemoryPendingQueue();
+    final warned = await SignOutSafely(
+      auth: _EmulatorAuth(),
+      queue: queue,
+      repository: repo,
+      unsynced: repo,
+    )(uid: uid);
+    expect((warned.valueOrNull! as NeedsConfirmation).unsyncedCount, 1);
+
+    final out = await SignOutSafely(
+      auth: _EmulatorAuth(),
+      queue: queue,
+      repository: repo,
+      unsynced: repo,
+      clearLocalCache: () => FirestoreBootstrap.clearLocalCache(firestore),
+    )(uid: uid, force: true);
+    expect(out.valueOrNull, isA<SignedOutCleanly>());
+    await firestore.enableNetwork();
+
+    // The clear dropped the delete; the record survived it.
+    await signInOwner();
+    final again = FirestoreBookmarkRepository(
+      firestore,
+      uid,
+      pendingDeletes: deletes,
+    );
+    expect((await again.waitForPendingWrites()).isOk, isTrue);
+    expect((await serverDocs()).containsKey(b.id), isTrue);
+    expect(await deletes.idsFor(uid), {b.id});
+
+    final settled = await SettleSignedInAccount(
+      repository: again,
+      accounts: marks,
+      unsynced: again,
+    )(uid);
+    expect(settled.isOk, isTrue);
+    expect((await again.waitForPendingWrites()).isOk, isTrue);
+    expect((await serverDocs()).containsKey(b.id), isFalse);
+    expect(await deletes.idsFor(uid), isEmpty);
   });
 }

@@ -5,6 +5,10 @@ Project id is `demo-bookmark` (a `demo-` project: no login, no real Firebase pro
 Rules: `users/{uid}/bookmarks/{id}` only, owner-only, validated writes (see `firestore.rules`).
 Everything else is denied.
 
+The emulators need Java 21 or newer (Firebase CLI 15.x). The scripts in `tool/` use the
+`firebase` CLI from `PATH`, else `firebase-tools@$FIREBASE_TOOLS_VERSION` (pinned in
+`tool/lib/firebase_cli.sh`) through npx.
+
 ## Run the rules tests
 
 ```sh

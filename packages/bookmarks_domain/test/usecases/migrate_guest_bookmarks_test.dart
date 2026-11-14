@@ -169,6 +169,66 @@ void main() {
     expect(remote.snapshot, hasLength(1));
   });
 
+  group('batches', () {
+    test('each batch is confirmed and deleted locally before the next is '
+        'sent, so a run that stops leaves only unconfirmed items', () async {
+      for (var i = 0; i < 45; i++) {
+        await local.upsert(
+          bookmark('https://p.com/$i', createdAt: t0.add(Duration(minutes: i))),
+        );
+      }
+      // The 31st upload fails: batch 1 (20) is confirmed, batch 2 is not.
+      final failing = _FailingAfter(30);
+
+      final r = await MigrateGuestBookmarks(
+        local: local,
+        remote: failing,
+      ).callDetailed();
+
+      expect(r.failureOrNull, isA<Offline>());
+      expect(failing.snapshot, hasLength(30));
+      expect(local.snapshot, hasLength(25));
+      final left = local.snapshot.map((b) => b.id).toSet();
+      expect(
+        failing.snapshot.where((b) => left.contains(b.id)),
+        hasLength(10),
+        reason: 'only the unconfirmed batch is still local',
+      );
+      expect(failing.waitTimeouts, hasLength(1));
+    });
+
+    test('a clean run confirms once per batch', () async {
+      for (var i = 0; i < 45; i++) {
+        await local.upsert(bookmark('https://p.com/$i'));
+      }
+      final r = await make().callDetailed();
+      expect(r.valueOrNull!.migrated, 45);
+      expect(remote.waitTimeouts, hasLength(3));
+      expect(local.snapshot, isEmpty);
+    });
+
+    test(
+      'a failed confirmation of a later batch keeps only that batch',
+      () async {
+        for (var i = 0; i < 25; i++) {
+          await local.upsert(
+            bookmark(
+              'https://p.com/$i',
+              createdAt: t0.add(Duration(minutes: i)),
+            ),
+          );
+        }
+        final flaky = _FailSecondWait();
+        final r = await MigrateGuestBookmarks(
+          local: local,
+          remote: flaky,
+        ).callDetailed();
+        expect(r.failureOrNull, isA<Offline>());
+        expect(local.snapshot, hasLength(5));
+      },
+    );
+  });
+
   group('permanently rejected items are skipped', () {
     test('partial rejection: others migrate, rejected stay local', () async {
       final rejecting = _Rejecting({'https://bad.com/'});
@@ -283,6 +343,61 @@ void main() {
       expect(local.snapshot, [long]);
     });
 
+    test('a late server rejection consumed by ANOTHER waiter (a sign-out '
+        'flushing the same repository) still keeps the refused item', () async {
+      final bad = bookmark('https://bad.com/');
+      final good = bookmark('https://good.com/');
+      final shared = _OtherWaiter()
+        ..rejectLater[bad.id] = const PermissionDenied('rules');
+      await local.upsert(bad);
+      await local.upsert(good);
+
+      final r = await MigrateGuestBookmarks(
+        local: local,
+        remote: shared,
+      ).callDetailed();
+
+      expect(shared.otherWaiterSaw, isA<PermissionDenied>());
+      expect(r.valueOrNull!.migrated, 1);
+      expect(r.valueOrNull!.skippedIds, [bad.id]);
+      expect(local.snapshot, [bad]);
+      expect(shared.snapshot.single.id, good.id);
+    });
+
+    test('its own late rejection reported by the flush skips that item and '
+        'still migrates the rest', () async {
+      final bad = bookmark('https://bad.com/');
+      final good = bookmark('https://good.com/');
+      remote.rejectLater[bad.id] = const InvalidUrl('too long');
+      await local.upsert(bad);
+      await local.upsert(good);
+
+      final r = await make().callDetailed();
+
+      expect(r.valueOrNull!.migrated, 1);
+      expect(r.valueOrNull!.skippedIds, [bad.id]);
+      expect(local.snapshot, [bad]);
+    });
+
+    test('excluded ids are neither sent nor deleted', () async {
+      final calls = <String>[];
+      final spy = _Spy(calls);
+      final known = bookmark('https://known-bad.com/');
+      final ok = bookmark('https://ok.com/');
+      await local.upsert(known);
+      await local.upsert(ok);
+
+      final r = await MigrateGuestBookmarks(
+        local: local,
+        remote: spy,
+      ).callDetailed(exclude: {known.id});
+
+      expect(calls, [ok.id]);
+      expect(r.valueOrNull!.migrated, 1);
+      expect(r.valueOrNull!.skippedIds, isEmpty);
+      expect(local.snapshot, [known]);
+    });
+
     test('migrated + skipped is reported for a clean run', () async {
       await local.upsert(bookmark('https://a.com/'));
       final r = await make().callDetailed();
@@ -290,6 +405,34 @@ void main() {
       expect(r.valueOrNull!.skippedIds, isEmpty);
     });
   });
+}
+
+/// A remote shared with another flusher: right after each upload, someone
+/// else (a sign-out in the same session) waits for the pending writes and
+/// so consumes the one-time rejection report.
+class _OtherWaiter extends InMemoryBookmarkRepository {
+  Failure? otherWaiterSaw;
+
+  @override
+  Future<Result<Bookmark>> upsert(Bookmark bookmark) async {
+    final r = await super.upsert(bookmark);
+    final seen = (await super.waitForPendingWrites()).failureOrNull;
+    otherWaiterSaw ??= seen;
+    return r;
+  }
+}
+
+/// The second confirmation fails as offline.
+class _FailSecondWait extends InMemoryBookmarkRepository {
+  int waits = 0;
+
+  @override
+  Future<Result<void>> waitForPendingWrites({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    if (++waits == 2) return const Result.err(Offline('down'));
+    return super.waitForPendingWrites(timeout: timeout);
+  }
 }
 
 class _BrokenFetch extends InMemoryBookmarkRepository {

@@ -35,9 +35,13 @@ final guestMigratorProvider = Provider<GuestMigrator>(
 /// session.
 class SessionState extends ChangeNotifier {
   /// Follows [repository]. [onSignedOut] runs on every signed-in to
-  /// signed-out transition, whatever caused it.
-  SessionState(AuthRepository repository, {this.onSignedOut})
-    : auth = repository.currentState {
+  /// signed-out transition, whatever caused it; [onUnconfirmedSignOut] only
+  /// on those that did not go through [confirmedSignOutAuth].
+  SessionState(
+    AuthRepository repository, {
+    this.onSignedOut,
+    this.onUnconfirmedSignOut,
+  }) : auth = repository.currentState {
     _subscription = repository.watchAuthState().listen(_update);
   }
 
@@ -45,6 +49,16 @@ class SessionState extends ChangeNotifier {
   /// data: a revoked token or an auth error also signs out, and only a
   /// sign-out the user confirmed through [SignOutSafely] clears the cache.
   final void Function()? onSignedOut;
+
+  /// Called with the uid on a SignedIn -> SignedOut transition the user did
+  /// not confirm (revoked token, auth error, anything but [SignOutSafely]).
+  /// Firestore keeps that account's unsent writes in the cache, so the app
+  /// marks it and no later sign-out may clear the cache until it is back
+  /// (design 6.3).
+  final void Function(String uid)? onUnconfirmedSignOut;
+
+  /// Uid whose confirmed sign-out is in progress.
+  String? _confirming;
 
   late final StreamSubscription<AuthState> _subscription;
 
@@ -61,11 +75,16 @@ class SessionState extends ChangeNotifier {
   /// `clearPersistence` ran (it would then fail and keep the old cache).
   bool get clearingCache => _clears > 0;
 
-  /// Runs [clear] while holding back signed-in scopes.
+  /// Runs [clear] with no session scope built: the splash shows, and one
+  /// frame passes first so the outgoing account scope (enrichment, guest
+  /// migration, list) is disposed before the clear starts. Anything that
+  /// used Firestore between `terminate` and `clearPersistence` would restart
+  /// it and make the clear fail.
   Future<void> clearLocalCache(Future<void> Function() clear) async {
     _clears++;
     notifyListeners();
     try {
+      await SchedulerBinding.instance.endOfFrame;
       await clear();
     } finally {
       _clears--;
@@ -73,24 +92,68 @@ class SessionState extends ChangeNotifier {
     }
   }
 
+  /// [auth] for the confirmed sign-out of [uid] ([SignOutSafely]): the
+  /// sign-out it performs is not reported to [onUnconfirmedSignOut].
+  AuthRepository confirmedSignOutAuth(AuthRepository auth, String uid) =>
+      _ConfirmedSignOutAuth(auth, this, uid);
+
   void _update(AuthState next) {
     final same = switch ((auth, next)) {
       (SignedIn(user: final a), SignedIn(user: final b)) => a.uid == b.uid,
       (final AuthState a, final AuthState b) => a.runtimeType == b.runtimeType,
     };
-    final signedOut = auth is SignedIn && next is SignedOut;
+    final previous = auth;
+    final signedOutUid = previous is SignedIn && next is SignedOut
+        ? previous.user.uid
+        : null;
     auth = next;
     if (!same) {
       generation++;
       notifyListeners();
     }
-    if (signedOut) onSignedOut?.call();
+    if (signedOutUid == null) return;
+    if (_confirming == signedOutUid) {
+      _confirming = null;
+    } else {
+      onUnconfirmedSignOut?.call(signedOutUid);
+    }
+    onSignedOut?.call();
   }
 
   @override
   void dispose() {
     unawaited(_subscription.cancel());
     super.dispose();
+  }
+}
+
+/// Marks the sign-out it performs as confirmed in [SessionState].
+class _ConfirmedSignOutAuth implements AuthRepository {
+  _ConfirmedSignOutAuth(this._inner, this._session, this._uid);
+
+  final AuthRepository _inner;
+  final SessionState _session;
+  final String _uid;
+
+  @override
+  AuthState get currentState => _inner.currentState;
+
+  @override
+  Stream<AuthState> watchAuthState() => _inner.watchAuthState();
+
+  @override
+  Future<Result<AuthUser>> signInWithGoogle() => _inner.signInWithGoogle();
+
+  @override
+  Future<Result<void>> signOut() async {
+    // Set before the call: the auth stream may report the sign-out while
+    // it is still running.
+    _session._confirming = _uid;
+    final result = await _inner.signOut();
+    if (!result.isOk && _session._confirming == _uid) {
+      _session._confirming = null;
+    }
+    return result;
   }
 }
 
@@ -133,12 +196,14 @@ List<Override> guestOverrides(AppDependencies deps) => [
 /// The feature providers declare `dependencies` on these seams, so Riverpod
 /// builds them in this scope without being listed here.
 ///
-/// [clearLocalCache] runs only after a sign-out the user confirmed and
-/// whose unsent writes were safely copied into the queue.
+/// The cache is cleared (through [session], which holds every scope back
+/// meanwhile) only after a sign-out the user confirmed, whose unsent writes
+/// were safely copied into the queue, and while no other account has unsent
+/// writes in the cache.
 List<Override> accountOverrides(
   AppDependencies deps,
   String uid, {
-  required Future<void> Function() clearLocalCache,
+  required SessionState session,
 }) => [
   isSignedInProvider.overrideWithValue(true),
   currentUidProvider.overrideWithValue(uid),
@@ -158,7 +223,7 @@ List<Override> accountOverrides(
       ),
     );
     return SignOutSafely(
-      auth: deps.authRepository,
+      auth: session.confirmedSignOutAuth(deps.authRepository, uid),
       queue: deps.pendingQueue,
       repository: repository,
       unsynced: switch (repository) {
@@ -166,7 +231,8 @@ List<Override> accountOverrides(
         _ => null,
       },
       flushPending: flush.call,
-      clearLocalCache: clearLocalCache,
+      unsyncedAccounts: deps.unsyncedAccountsStore,
+      clearLocalCache: () => session.clearLocalCache(deps.clearLocalCache),
     );
   }),
   ..._commonOverrides(deps),
@@ -231,7 +297,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
       SignedOut() => guestUid,
       SignedIn(:final user) => user.uid,
     };
-    if (id == null || (id != guestUid && session.clearingCache)) {
+    if (id == null || session.clearingCache) {
       _built = null;
       return const SplashScreen();
     }
@@ -247,12 +313,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
       key: ValueKey('session-$key'),
       overrides: id == guestUid
           ? guestOverrides(deps)
-          : accountOverrides(
-              deps,
-              id,
-              clearLocalCache: () =>
-                  session.clearLocalCache(deps.clearLocalCache),
-            ),
+          : accountOverrides(deps, id, session: session),
       child: _SessionBinder(
         sessionId: id,
         child: EnrichmentRunner(
@@ -266,13 +327,17 @@ class _SessionHostState extends ConsumerState<SessionHost> {
 
 /// Starts the session once mounted: hands its [SaveBookmark] to the
 /// [ShareCoordinator] (which flushes queued shares and the native inbox),
-/// and for an account also migrates the guest store and adopts guest-tagged
-/// queue leftovers.
+/// and for an account also settles what an earlier session of it left on
+/// the device ([SettleSignedInAccount]: unconfirmed deletes, the unsent
+/// writes mark), migrates the guest store and adopts guest-tagged queue
+/// leftovers.
 ///
-/// A migration that leaves guest links behind (failed or refused upload) is
-/// retried when the app resumes and every [_retryInterval] while this
-/// account session lasts. The [GuestMigrator] serialises runs and deletes a
-/// guest link only after its upload was confirmed.
+/// When settling or the migration fails for a reason that can pass
+/// (offline, unknown, session not ready) it is retried when the app resumes
+/// and every [_retryInterval] while this account session lasts. Links the
+/// backend refused are not retried (the [GuestMigrator] remembers them).
+/// The [GuestMigrator] serialises runs and deletes a guest link only after
+/// its upload was confirmed.
 class _SessionBinder extends ConsumerStatefulWidget {
   const _SessionBinder({required this.sessionId, required this.child});
 
@@ -290,7 +355,7 @@ class _SessionBinderState extends ConsumerState<_SessionBinder>
     with WidgetsBindingObserver {
   late final ShareCoordinator _coordinator;
   Timer? _retry;
-  bool _migrating = false;
+  bool _syncing = false;
 
   bool get _isAccount => widget.sessionId != guestUid;
 
@@ -308,33 +373,52 @@ class _SessionBinderState extends ConsumerState<_SessionBinder>
     final id = widget.sessionId;
     unawaited(_coordinator.attachSession(id, ref.read(saveBookmarkProvider)));
     if (!_isAccount) return;
-    await _migrate();
+    await _sync();
+    if (!mounted) return;
     await _coordinator.adoptGuestEntries(id);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _isAccount) {
-      unawaited(_migrate());
+      unawaited(_sync());
     }
   }
 
-  /// One migration run at a time from this session; schedules the next
-  /// retry while guest links remain.
-  Future<void> _migrate() async {
-    if (_migrating || !mounted) return;
-    _migrating = true;
+  static bool _recoverable(Failure? failure) =>
+      failure is Offline || failure is Unknown || failure is Unauthenticated;
+
+  /// One settle-and-migrate run at a time from this session; schedules the
+  /// next retry only after a failure that can pass.
+  Future<void> _sync() async {
+    if (_syncing || !mounted) return;
+    _syncing = true;
     _retry?.cancel();
+    final id = widget.sessionId;
+    final repository = ref.read(bookmarkRepositoryProvider);
+    final deps = ref.read(appDependenciesProvider);
     final migrator = ref.read(guestMigratorProvider);
     try {
-      await migrator.migrate(
-        widget.sessionId,
-        ref.read(bookmarkRepositoryProvider),
+      final settled = await SettleSignedInAccount(
+        repository: repository,
+        accounts: deps.unsyncedAccountsStore,
+        unsynced: switch (repository) {
+          final UnsyncedSaves u => u,
+          _ => null,
+        },
+      )(id);
+      if (!mounted) return;
+      final migrated = await migrator.migrate(
+        id,
+        repository,
+        isCurrent: () => mounted,
       );
-      final left = await migrator.hasGuestBookmarks();
-      if (mounted && left) _retry = Timer(_retryInterval, _migrate);
+      final retry =
+          _recoverable(settled.failureOrNull) ||
+          _recoverable(migrated?.failureOrNull);
+      if (mounted && retry) _retry = Timer(_retryInterval, _sync);
     } finally {
-      _migrating = false;
+      _syncing = false;
     }
   }
 

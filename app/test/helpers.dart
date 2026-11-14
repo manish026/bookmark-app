@@ -67,6 +67,10 @@ class CountingRepository implements BookmarkRepository {
   Future<Result<void>> restore(Bookmark bookmark) => _inner.restore(bookmark);
 
   @override
+  Future<Result<Set<String>>> rejectedAmong(Iterable<String> ids) =>
+      _inner.rejectedAmong(ids);
+
+  @override
   Future<Result<void>> waitForPendingWrites({
     Duration timeout = const Duration(seconds: 10),
   }) => _inner.waitForPendingWrites(timeout: timeout);
@@ -94,6 +98,12 @@ class GatedRepository extends CountingRepository implements UnsyncedSaves {
     required String uid,
   }) async => switch (_inner) {
     final UnsyncedSaves u => u.exportUnsyncedToQueue(queue, uid: uid),
+    _ => const Result.ok(0),
+  };
+
+  @override
+  Future<Result<int>> replayPendingDeletes() async => switch (_inner) {
+    final UnsyncedSaves u => u.replayPendingDeletes(),
     _ => const Result.ok(0),
   };
 
@@ -170,6 +180,15 @@ class Harness {
   /// When set, the cache clear waits for it, as a slow `clearPersistence`.
   Completer<void>? clearGate;
 
+  /// Called when a cache clear starts.
+  void Function()? onClearStart;
+
+  /// Accounts marked as having unsent writes only in the cache.
+  final unsyncedAccounts = InMemoryUnsyncedAccountsStore();
+
+  /// Guest links the backend refused.
+  final skippedGuestLinks = InMemorySkippedGuestLinksStore();
+
   static const user = FakeAuthRepository.defaultUser;
   static const signedIn = SignedIn(user);
 
@@ -193,7 +212,10 @@ class Harness {
     shareIntake: intake,
     enrichmentEnabled: enrichmentEnabled,
     fetchMetadata: fetchMetadata,
+    unsyncedAccountsStore: unsyncedAccounts,
+    skippedGuestLinksStore: skippedGuestLinks,
     clearLocalCache: () async {
+      onClearStart?.call();
       clearCacheCalls++;
       await clearGate?.future;
       if (clearCacheFails) throw StateError('clear failed');

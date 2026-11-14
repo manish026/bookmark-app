@@ -476,6 +476,51 @@ void main() {
       expect(h.repo.upserts, done, reason: 'nothing left to retry');
     });
 
+    testWidgets('a refused guest link is not sent again: no 60-second '
+        'retry, no retry on resume or at the next session start', (
+      tester,
+    ) async {
+      h = Harness();
+      final bad = _bookmark('https://example.com/refused', DateTime.utc(2026));
+      await h.localStore.upsert(bad);
+      h.store.rejectLater[bad.id] = const PermissionDenied('rules');
+      await h.pumpApp(tester);
+      await h.signIn(tester);
+      final afterFirst = h.repo.upserts;
+      expect(h.skippedGuestLinks.ids, {bad.id});
+
+      await tester.pump(const Duration(seconds: 61));
+      await h.settle(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await h.settle(tester);
+      await h.signOut(tester);
+      await h.signIn(tester);
+
+      expect(h.repo.upserts, afterFirst);
+      expect(h.localStore.snapshot.single.id, bad.id);
+    });
+
+    testWidgets('after signing out, a refused guest link is explained as '
+        'staying on this device', (tester) async {
+      h = Harness();
+      final bad = _bookmark('https://example.com/refused', DateTime.utc(2026));
+      await h.localStore.upsert(bad);
+      h.store.rejectLater[bad.id] = const PermissionDenied('rules');
+      await h.pumpApp(tester);
+      await h.signIn(tester);
+
+      await h.signOut(tester);
+
+      expect(
+        find.text(
+          "1 link on this device couldn't be added to an account. It stays "
+          'on this device.',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('after signing out, guest links that never reached an '
         'account stay on the device and the user is told where they go', (
       tester,
@@ -952,7 +997,7 @@ void main() {
       await tester.tap(find.text('Sign out'));
       await h.settle(tester);
       expect(
-        find.textContaining("3 saved links haven't synced yet"),
+        find.textContaining("3 changes haven't synced yet"),
         findsOneWidget,
       );
       expect(h.auth.signOutCalls, 0);
@@ -979,6 +1024,144 @@ void main() {
         'https://example.com/queued',
       });
       expect(h.queue.entries, isEmpty);
+    });
+
+    testWidgets('the account scope is torn down before the cache clear '
+        'starts, so nothing in it can restart Firestore meanwhile', (
+      tester,
+    ) async {
+      h = Harness(initialState: Harness.signedIn);
+      bool? listShownAtClear;
+      bool? enrichmentAtClear;
+      h.onClearStart = () {
+        listShownAtClear = find
+            .byType(BookmarkListScreen)
+            .evaluate()
+            .isNotEmpty;
+        enrichmentAtClear = find.byType(EnrichmentRunner).evaluate().isNotEmpty;
+      };
+      await h.pumpApp(tester);
+
+      await _tapSignOut(h, tester);
+
+      expect(h.clearCacheCalls, 1);
+      expect(listShownAtClear, isFalse);
+      expect(enrichmentAtClear, isFalse);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+    });
+
+    testWidgets('while the cache is cleared even the guest scope waits (the '
+        'splash shows)', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      h.clearGate = Completer<void>();
+      await h.pumpApp(tester);
+
+      await _tapSignOut(h, tester);
+
+      expect(h.auth.currentState, isA<SignedOut>());
+      expect(find.byKey(const ValueKey('splash')), findsOneWidget);
+      expect(find.byType(BookmarkListScreen), findsNothing);
+
+      h.clearGate!.complete();
+      await h.settle(tester);
+      expect(find.text(_emptyTitle), findsOneWidget);
+    });
+
+    group("another account's unsent writes (finding 1)", () {
+      testWidgets('a sign-out the user did not confirm marks the account; '
+          'its next sign-in unmarks it once its writes reached the server', (
+        tester,
+      ) async {
+        h = Harness(initialState: Harness.signedIn);
+        h.store.offline = true;
+        await h.pumpApp(tester);
+        await h.add(tester, 'https://example.com/unsent');
+
+        await h.signOut(tester);
+        expect(h.unsyncedAccounts.uids, {Harness.user.uid});
+
+        // Back while still offline: the writes cannot be confirmed yet.
+        await h.signIn(tester);
+        expect(h.unsyncedAccounts.uids, {Harness.user.uid});
+
+        // Online again: the retry confirms them and unmarks the account.
+        h.store.offline = false;
+        await tester.pump(const Duration(seconds: 60));
+        await h.settle(tester);
+        expect(h.unsyncedAccounts.uids, isEmpty);
+      });
+
+      testWidgets('a confirmed sign-out marks nothing', (tester) async {
+        h = Harness(initialState: Harness.signedIn);
+        await h.pumpApp(tester);
+
+        await _tapSignOut(h, tester);
+
+        expect(h.auth.signOutCalls, 1);
+        expect(h.unsyncedAccounts.uids, isEmpty);
+        expect(h.clearCacheCalls, 1);
+      });
+
+      testWidgets('a failed confirmed sign-out followed by an auth error still '
+          'marks the account', (tester) async {
+        h = Harness(initialState: Harness.signedIn);
+        h.auth.signOutResult = const Err(Unknown('boom'));
+        await h.pumpApp(tester);
+        await _tapSignOut(h, tester);
+        expect(h.unsyncedAccounts.uids, isEmpty);
+
+        await h.signOut(tester);
+
+        expect(h.unsyncedAccounts.uids, {Harness.user.uid});
+      });
+
+      testWidgets('while another account is marked, a confirmed sign-out '
+          'signs out but keeps the cache', (tester) async {
+        h = Harness(initialState: Harness.signedIn);
+        h.unsyncedAccounts.uids.add('account-a');
+        await h.pumpApp(tester);
+
+        await _tapSignOut(h, tester);
+
+        expect(h.auth.signOutCalls, 1);
+        expect(h.clearCacheCalls, 0);
+        expect(find.text(_emptyTitle), findsOneWidget);
+        expect(h.unsyncedAccounts.uids, {'account-a'});
+      });
+    });
+
+    testWidgets('an offline delete is counted, survives the cache clear, and '
+        'is replayed at the next sign-in so the link does not come back', (
+      tester,
+    ) async {
+      h = Harness(initialState: Harness.signedIn);
+      await h.pumpApp(tester);
+      await h.add(tester, 'https://example.com/gone');
+      h.store.offline = true;
+      await tester.drag(find.byType(Dismissible).first, const Offset(-600, 0));
+      await h.settle(tester);
+      // Let the undo snackbar go.
+      await tester.pump(const Duration(seconds: 10));
+      await h.settle(tester);
+      expect(h.store.snapshot, isEmpty);
+
+      await tester.tap(find.byTooltip('More options'));
+      await h.settle(tester);
+      await tester.tap(find.text('Sign out'));
+      await h.settle(tester);
+      expect(find.textContaining("1 change hasn't synced yet"), findsOneWidget);
+      await tester.tap(find.text('Sign out anyway'));
+      await h.settle(tester);
+      expect(h.clearCacheCalls, 1);
+      // The clear dropped the delete: the server still has the link.
+      expect(h.store.snapshot.single.url, 'https://example.com/gone');
+
+      h.store.offline = false;
+      await h.signIn(tester);
+
+      expect(h.store.snapshot, isEmpty);
+      expect(await h.store.deletes.idsFor(Harness.user.uid), isEmpty);
+      expect(find.text('example.com'), findsNothing);
     });
 
     testWidgets('signing in while the cache is still being cleared waits for '

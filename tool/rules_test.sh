@@ -2,7 +2,10 @@
 # Firestore security rules tests against the local emulator (no real project).
 set -euo pipefail
 
-cd "$(dirname "$0")/../firebase"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/firebase_cli.sh
+source "$root/tool/lib/firebase_cli.sh"
 
+cd "$root/firebase"
 npm ci
-npx firebase emulators:exec --only firestore --project demo-bookmark "npm test"
+"${firebase_cli[@]}" emulators:exec --only firestore --project demo-bookmark "npm test"

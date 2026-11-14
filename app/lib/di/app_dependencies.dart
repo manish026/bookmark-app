@@ -16,6 +16,8 @@ class AppDependencies {
     required this.bookmarkRepositoryFactory,
     required this.localBookmarkRepository,
     required this.promptStateStore,
+    required this.unsyncedAccountsStore,
+    required this.skippedGuestLinksStore,
     this.shareIntake,
     this.enrichmentEnabled = true,
     this.fetchMetadata = true,
@@ -37,6 +39,8 @@ class AppDependencies {
     required ShareIntake Function() shareIntake,
     required BookmarkRepository localBookmarkRepository,
     required PromptStateStore promptStateStore,
+    required UnsyncedAccountsStore unsyncedAccountsStore,
+    required SkippedGuestLinksStore skippedGuestLinksStore,
     Future<void> Function() clearLocalCache = _noop,
   }) {
     if (!isWeb) {
@@ -47,6 +51,8 @@ class AppDependencies {
         bookmarkRepositoryFactory: bookmarkRepositoryFactory,
         localBookmarkRepository: localBookmarkRepository,
         promptStateStore: promptStateStore,
+        unsyncedAccountsStore: unsyncedAccountsStore,
+        skippedGuestLinksStore: skippedGuestLinksStore,
         shareIntake: shareIntake(),
         clearLocalCache: clearLocalCache,
       );
@@ -58,6 +64,8 @@ class AppDependencies {
       bookmarkRepositoryFactory: bookmarkRepositoryFactory,
       localBookmarkRepository: localBookmarkRepository,
       promptStateStore: promptStateStore,
+      unsyncedAccountsStore: unsyncedAccountsStore,
+      skippedGuestLinksStore: skippedGuestLinksStore,
       enrichmentEnabled: false,
       fetchMetadata: false,
       clearLocalCache: clearLocalCache,
@@ -83,6 +91,13 @@ class AppDependencies {
 
   /// Persisted counters behind the soft sign-in prompt.
   final PromptStateStore promptStateStore;
+
+  /// Accounts signed out without a confirmed sign-out whose unsent writes
+  /// only the local cache holds (design 6.3).
+  final UnsyncedAccountsStore unsyncedAccountsStore;
+
+  /// Guest links the backend refused, never sent again (design 6.10).
+  final SkippedGuestLinksStore skippedGuestLinksStore;
 
   /// Platform share sheet source; null where sharing into the app is not
   /// supported (web).

@@ -9,3 +9,4 @@ export 'src/firestore_failure.dart';
 export 'src/local_bookmark_repository.dart';
 export 'src/shared_preferences_pending_queue.dart';
 export 'src/shared_preferences_prompt_state_store.dart';
+export 'src/shared_preferences_sync_stores.dart';

@@ -27,6 +27,18 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
   /// When set, [findNeedingMetadata] returns this failure.
   Failure? findFailure;
 
+  /// Ids whose next upsert is accepted locally but refused by the server
+  /// later, as a Firestore write queued offline that the rules reject: the
+  /// item is not stored, the next [waitForPendingWrites] fails once with the
+  /// failure, and [rejectedAmong] reports the id until it is written again.
+  final rejectLater = <String, Failure>{};
+
+  /// Timeout of every [waitForPendingWrites] call, in order.
+  final waitTimeouts = <Duration>[];
+
+  final _rejected = <String, Failure>{};
+  final _unreported = <Failure>[];
+
   final DateTime Function() _now;
   final _items = <String, Bookmark>{};
   final _changes = StreamController<void>.broadcast(sync: true);
@@ -72,6 +84,13 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
   Future<Result<Bookmark>> upsert(Bookmark bookmark) async {
     final failure = upsertFailure;
     if (failure != null) return Result.err(failure);
+    _rejected.remove(bookmark.id);
+    final late = rejectLater[bookmark.id];
+    if (late != null) {
+      _rejected[bookmark.id] = late;
+      _unreported.add(late);
+      return Result.ok(bookmark);
+    }
     final existing = _items[bookmark.id];
     final stored = existing == null
         ? bookmark
@@ -113,6 +132,7 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
 
   @override
   Future<Result<void>> restore(Bookmark bookmark) async {
+    _rejected.remove(bookmark.id);
     _items[bookmark.id] = bookmark;
     _notify();
     return const Result.ok(null);
@@ -122,9 +142,21 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
   Future<Result<void>> waitForPendingWrites({
     Duration timeout = const Duration(seconds: 10),
   }) async {
+    waitTimeouts.add(timeout);
     final failure = waitForPendingWritesFailure;
-    return failure == null ? const Result.ok(null) : Result.err(failure);
+    if (failure != null) return Result.err(failure);
+    if (_unreported.isEmpty) return const Result.ok(null);
+    final first = _unreported.first;
+    _unreported.clear();
+    return Result.err(first);
   }
+
+  @override
+  Future<Result<Set<String>>> rejectedAmong(Iterable<String> ids) async =>
+      Result.ok({
+        for (final id in ids)
+          if (_rejected.containsKey(id)) id,
+      });
 
   @override
   Future<Result<List<Bookmark>>> findNeedingMetadata({
@@ -147,16 +179,31 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
 }
 
 /// [InMemoryBookmarkRepository] that behaves like Firestore's local cache:
-/// while [offline], writes stay pending (only on this device), and
-/// [clearLocalCache] deletes every pending write, as clearing Firestore's
-/// persistence would.
+/// while [offline], writes and deletes stay pending (only on this device),
+/// and [clearLocalCache] drops every pending write (the server never got
+/// them) and undoes every pending delete (the server still has the item),
+/// as clearing Firestore's persistence would. Unconfirmed deletes are
+/// recorded in [deletes] for [uid], like the Firestore repository does.
 class PendingWritesRepository extends InMemoryBookmarkRepository
     implements UnsyncedSaves {
   /// Creates an empty, online repository.
-  PendingWritesRepository({super.now});
+  PendingWritesRepository({
+    super.now,
+    PendingDeletesStore? deletes,
+    this.uid = 'test-uid',
+  }) : deletes = deletes ?? InMemoryPendingDeletesStore();
+
+  /// Unconfirmed deletes, shared with whatever replays them.
+  final PendingDeletesStore deletes;
+
+  /// The account this store belongs to.
+  final String uid;
 
   /// Ids written while offline that the server has not received.
   final pendingIds = <String>{};
+
+  /// Items deleted while offline, as the server still has them.
+  final _pendingDeleted = <String, Bookmark>{};
 
   /// When set, [countUnsynced] returns this failure.
   Failure? countFailure;
@@ -173,13 +220,43 @@ class PendingWritesRepository extends InMemoryBookmarkRepository
   bool get offline => _offline;
   set offline(bool value) {
     _offline = value;
-    if (!value) pendingIds.clear();
+    if (value) return;
+    pendingIds.clear();
+    for (final id in _pendingDeleted.keys.toList()) {
+      unawaited(deletes.remove(uid, id));
+    }
+    _pendingDeleted.clear();
   }
 
   @override
   Future<Result<Bookmark>> upsert(Bookmark bookmark) async {
+    await deletes.remove(uid, bookmark.id);
+    _pendingDeleted.remove(bookmark.id);
     final r = await super.upsert(bookmark);
     if (r.isOk && _offline) pendingIds.add(bookmark.id);
+    return r;
+  }
+
+  @override
+  Future<Result<void>> restore(Bookmark bookmark) async {
+    await deletes.remove(uid, bookmark.id);
+    _pendingDeleted.remove(bookmark.id);
+    final r = await super.restore(bookmark);
+    if (r.isOk && _offline) pendingIds.add(bookmark.id);
+    return r;
+  }
+
+  @override
+  Future<Result<void>> delete(String id) async {
+    final existing = snapshot.where((b) => b.id == id).firstOrNull;
+    final r = await super.delete(id);
+    if (!r.isOk || !_offline) return r;
+    await deletes.add(uid, id);
+    // An item written offline never reached the server: nothing comes back.
+    final serverHasIt = !pendingIds.remove(id);
+    if (existing != null && serverHasIt) {
+      _pendingDeleted.putIfAbsent(id, () => existing);
+    }
     return r;
   }
 
@@ -187,23 +264,31 @@ class PendingWritesRepository extends InMemoryBookmarkRepository
   Future<Result<void>> waitForPendingWrites({
     Duration timeout = const Duration(seconds: 10),
   }) async {
-    if (pendingIds.isNotEmpty) return const Result.err(Offline('Offline'));
+    if (pendingIds.isNotEmpty || _pendingDeleted.isNotEmpty) {
+      waitTimeouts.add(timeout);
+      return const Result.err(Offline('Offline'));
+    }
     return super.waitForPendingWrites(timeout: timeout);
   }
 
-  /// Drops every write the server has not received.
+  /// Drops every write the server has not received and brings back every
+  /// item whose delete it has not received.
   void clearLocalCache() {
     for (final id in pendingIds.toList()) {
-      unawaited(delete(id));
+      unawaited(super.delete(id));
     }
     pendingIds.clear();
+    for (final b in _pendingDeleted.values) {
+      unawaited(super.restore(b));
+    }
+    _pendingDeleted.clear();
   }
 
   @override
   Future<Result<int>> countUnsynced() async {
     final failure = countFailure;
     if (failure != null) return Result.err(failure);
-    return Result.ok(pendingIds.length);
+    return Result.ok(pendingIds.length + (await deletes.idsFor(uid)).length);
   }
 
   @override
@@ -226,6 +311,71 @@ class PendingWritesRepository extends InMemoryBookmarkRepository
       );
     }
     return Result.ok(unsent.length);
+  }
+
+  @override
+  Future<Result<int>> replayPendingDeletes() async {
+    final ids = await deletes.idsFor(uid);
+    for (final id in ids) {
+      final r = await delete(id);
+      if (!r.isOk) return Result.err(r.failureOrNull!);
+      if (!_offline) await deletes.remove(uid, id);
+    }
+    return Result.ok(ids.length);
+  }
+}
+
+/// [UnsyncedAccountsStore] held in memory.
+class InMemoryUnsyncedAccountsStore implements UnsyncedAccountsStore {
+  /// Marked uids.
+  final uids = <String>{};
+
+  @override
+  Future<Set<String>> load() async => {...uids};
+
+  @override
+  Future<void> add(String uid) async => uids.add(uid);
+
+  @override
+  Future<void> remove(String uid) async => uids.remove(uid);
+}
+
+/// [PendingDeletesStore] held in memory.
+class InMemoryPendingDeletesStore implements PendingDeletesStore {
+  /// Unconfirmed deletes per uid.
+  final byUid = <String, Set<String>>{};
+
+  @override
+  Future<Set<String>> idsFor(String uid) async => {...?byUid[uid]};
+
+  @override
+  Future<void> add(String uid, String id) async =>
+      (byUid[uid] ??= <String>{}).add(id);
+
+  @override
+  Future<void> remove(String uid, String id) async {
+    final ids = byUid[uid];
+    if (ids == null) return;
+    ids.remove(id);
+    if (ids.isEmpty) byUid.remove(uid);
+  }
+}
+
+/// [SkippedGuestLinksStore] held in memory.
+class InMemorySkippedGuestLinksStore implements SkippedGuestLinksStore {
+  /// Remembered ids.
+  Set<String> ids = {};
+
+  /// Number of [save] calls.
+  int saves = 0;
+
+  @override
+  Future<Set<String>> load() async => {...ids};
+
+  @override
+  Future<void> save(Set<String> ids) async {
+    saves++;
+    this.ids = {...ids};
   }
 }
 

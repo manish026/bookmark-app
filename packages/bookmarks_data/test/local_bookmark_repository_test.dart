@@ -41,6 +41,11 @@ void main() {
   Future<List<Bookmark>> all(LocalBookmarkRepository r) async =>
       (await r.fetchPage(limit: 1000)).valueOrNull!.items;
 
+  test('writes are answered at once, so none is ever rejected later', () async {
+    await repo.upsert(_bm('a', createdAt: t0));
+    expect((await repo.rejectedAmong(['a', 'b'])).valueOrNull, isEmpty);
+  });
+
   test('upsert creates and returns the stored bookmark', () async {
     final b = _bm('a', createdAt: t0);
     expect((await repo.upsert(b)).valueOrNull, b);

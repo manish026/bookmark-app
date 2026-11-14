@@ -19,6 +19,8 @@ void main() {
   late List<String> builtFor;
   late InMemoryBookmarkRepository local;
   late InMemoryPromptStateStore promptStore;
+  late InMemoryUnsyncedAccountsStore unsyncedAccounts;
+  late InMemorySkippedGuestLinksStore skippedLinks;
 
   setUp(() {
     nativeFetcher = FakeMetadataFetcher();
@@ -26,6 +28,8 @@ void main() {
     builtFor = [];
     local = InMemoryBookmarkRepository();
     promptStore = InMemoryPromptStateStore();
+    unsyncedAccounts = InMemoryUnsyncedAccountsStore();
+    skippedLinks = InMemorySkippedGuestLinksStore();
   });
 
   AppDependencies build({required bool isWeb}) => AppDependencies.forPlatform(
@@ -40,14 +44,18 @@ void main() {
     shareIntake: _NoShares.new,
     localBookmarkRepository: local,
     promptStateStore: promptStore,
+    unsyncedAccountsStore: unsyncedAccounts,
+    skippedGuestLinksStore: skippedLinks,
   );
 
   for (final isWeb in [false, true]) {
-    test('hands the guest store and prompt store through (web: $isWeb)', () {
+    test('hands the device stores through (web: $isWeb)', () {
       final deps = build(isWeb: isWeb);
 
       expect(deps.localBookmarkRepository, same(local));
       expect(deps.promptStateStore, same(promptStore));
+      expect(deps.unsyncedAccountsStore, same(unsyncedAccounts));
+      expect(deps.skippedGuestLinksStore, same(skippedLinks));
       expect(builtFor, isEmpty);
     });
   }

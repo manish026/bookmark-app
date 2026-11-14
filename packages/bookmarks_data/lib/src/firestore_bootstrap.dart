@@ -35,14 +35,17 @@ abstract final class FirestoreBootstrap {
   /// cannot see the previous user's data (design 6.3). This also deletes
   /// writes the server never received, so call it only after a sign-out the
   /// user confirmed through `SignOutSafely`, which first copies them into
-  /// the pending queue.
+  /// the pending queue and skips the clear while another account still has
+  /// unsent writes in the cache.
   ///
-  /// `clearPersistence` fails (and is swallowed here) if the instance was
-  /// started again after `terminate`, so nothing may use Firestore until
-  /// this returns; the app holds back signed-in scopes meanwhile.
-  ///
-  /// Terminates the instance, then clears its persisted cache. Each step is
-  /// best-effort: sign-out has already happened and must not fail here.
+  /// Terminates the instance, then clears its persisted cache.
+  /// `clearPersistence` fails if anything used Firestore after `terminate`
+  /// (the instance restarts lazily), so the app tears the signed-in scope
+  /// down before calling this. A failed clear is reported to [log]
+  /// (default `debugPrint`) and
+  /// retried once, terminating again first; a second failure is logged and
+  /// left (sign-out has already happened and must not fail here; the data
+  /// stays protected by the rules per uid).
   ///
   /// The instance stays usable afterwards on mobile and macOS: terminating
   /// drops the native client, and the next call lazily rebuilds it from the
@@ -56,17 +59,24 @@ abstract final class FirestoreBootstrap {
   static Future<void> clearLocalCache(
     FirebaseFirestore firestore, {
     bool isWeb = kIsWeb,
+    void Function(String message)? log,
   }) async {
     if (isWeb) return;
-    try {
-      await firestore.terminate();
-    } on Object catch (_) {
-      // Already terminated or never started; clearing below may still work.
-    }
-    try {
-      await firestore.clearPersistence();
-    } on Object catch (_) {
-      // Best effort; the data is protected by Firestore rules per uid.
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await firestore.terminate();
+      } on Object catch (_) {
+        // Already terminated or never started; clearing below may still work.
+      }
+      try {
+        await firestore.clearPersistence();
+        return;
+      } on Object catch (error) {
+        (log ?? debugPrint)(
+          'Firestore cache clear failed (attempt $attempt of 2): $error. '
+          '${attempt == 1 ? 'Retrying.' : 'The cache is kept.'}',
+        );
+      }
     }
   }
 }

@@ -44,6 +44,25 @@ final class UrlNormalizerTests: XCTestCase {
         }
     }
 
+    func testNormalisingRawInputTwiceEqualsOnceForEveryFixtureRow() throws {
+        let cases = try JSONDecoder().decode([FixtureCase].self, from: Data(contentsOf: Self.fixtureURL))
+        for c in cases {
+            guard let once = UrlNormalizer.normalize(c.input) else {
+                XCTAssertNil(c.expected, c.input.debugDescription)
+                continue
+            }
+            XCTAssertEqual(UrlNormalizer.normalize(once).map { Array($0.utf8) }, Array(once.utf8),
+                           "input: \(c.input.debugDescription)")
+        }
+    }
+
+    func testAllTrailingSlashesGoAndExtraColonsAreInvalid() {
+        XCTAssertEqual(UrlNormalizer.normalize("https://a/x//"), "https://a/x")
+        XCTAssertEqual(UrlNormalizer.normalize("https://a///"), "https://a/")
+        XCTAssertNil(UrlNormalizer.normalize("http://\u{E9}::/x"))
+        XCTAssertNil(UrlNormalizer.normalize("https://a:1:2/x"))
+    }
+
     func testLengthLimitCountsUtf16Units() {
         XCTAssertEqual(UrlNormalizer.maxLength, 2048)
         let base = "https://example.com/"

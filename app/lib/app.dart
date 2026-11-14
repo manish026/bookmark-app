@@ -59,6 +59,10 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
     _session = SessionState(
       deps.authRepository,
       onSignedOut: () => unawaited(_explainGuestLeftovers()),
+      // Its unsent writes stay in Firestore's cache for its return; no
+      // later sign-out may clear the cache meanwhile (design 6.3).
+      onUnconfirmedSignOut: (uid) =>
+          unawaited(deps.unsyncedAccountsStore.add(uid)),
     );
     _coordinator = ShareCoordinator(
       queue: deps.pendingQueue,
@@ -67,6 +71,7 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
     _migrator = GuestMigrator(
       local: deps.localBookmarkRepository,
       auth: deps.authRepository,
+      skipped: deps.skippedGuestLinksStore,
       onMigrated: (count) => _showMessage(
         count == 1
             ? 'Added 1 saved link to your account'
@@ -90,29 +95,30 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
   }
 
   /// After any sign-out the guest list is the device's guest store. Links
-  /// that never reached an account (a failed or refused upload) are still
-  /// there: they stay the guest's own and upload into whichever account
-  /// signs in next (design 6.10), so say so instead of letting them appear
-  /// unexplained. The account's cache is not touched here; only a sign-out
-  /// the user confirmed clears it (SignOutSafely).
+  /// that never reached an account (a failed or interrupted upload) are
+  /// still there: they stay the guest's own and upload into whichever
+  /// account signs in next (design 6.10), so say so instead of letting them
+  /// appear unexplained. Links the backend refused stay on this device and
+  /// are not sent again. The account's cache is not touched here; only a
+  /// sign-out the user confirmed clears it (SignOutSafely).
   Future<void> _explainGuestLeftovers() async {
-    final local = widget.deps.localBookmarkRepository;
-    var count = 0;
-    Object? cursor;
-    do {
-      final page = (await local.fetchPage(cursor: cursor)).valueOrNull;
-      if (page == null) return;
-      count += page.items.length;
-      cursor = page.nextCursor;
-    } while (cursor != null);
-    if (count == 0 || !mounted) return;
-    _showMessage(
-      count == 1
-          ? "1 link on this device isn't in your account yet. It will be "
-                'added to the next account you sign in with.'
-          : "$count links on this device aren't in your account yet. They "
-                'will be added to the next account you sign in with.',
-    );
+    final (:waiting, :refused) = await _migrator.guestLinkCounts();
+    if (!mounted) return;
+    final parts = [
+      if (waiting == 1)
+        "1 link on this device isn't in your account yet. It will be "
+            'added to the next account you sign in with.'
+      else if (waiting > 1)
+        "$waiting links on this device aren't in your account yet. They "
+            'will be added to the next account you sign in with.',
+      if (refused == 1)
+        "1 link on this device couldn't be added to an account. It stays "
+            'on this device.'
+      else if (refused > 1)
+        "$refused links on this device couldn't be added to an account. "
+            'They stay on this device.',
+    ];
+    if (parts.isNotEmpty) _showMessage(parts.join(' '));
   }
 
   void _showEvent(ShareEvent event) {

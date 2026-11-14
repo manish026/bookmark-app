@@ -36,6 +36,13 @@ abstract interface class BookmarkRepository {
     Duration timeout = const Duration(seconds: 10),
   });
 
+  /// The subset of [ids] whose last write was accepted locally but refused
+  /// by the server later (after the write had been reported as saved).
+  /// Reading does not consume anything: a rejection stays visible to every
+  /// caller until a new write for that id is issued. Stores that answer
+  /// every write at once return an empty set.
+  Future<Result<Set<String>>> rejectedAmong(Iterable<String> ids);
+
   /// Bookmarks whose metadata is pending and attempts < [maxAttempts].
   Future<Result<List<Bookmark>>> findNeedingMetadata({
     int maxAttempts = 3,

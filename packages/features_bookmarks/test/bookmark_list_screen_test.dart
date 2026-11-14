@@ -251,8 +251,8 @@ void main() {
       await openMenu(tester);
       expect(
         find.text(
-          "1 saved link hasn't synced yet. Sign out anyway? "
-          'It will upload next time you sign in as this account. '
+          "1 change hasn't synced yet. Sign out anyway? "
+          'It will sync next time you sign in as this account. '
           'Your synced links stay in your account. Sign in again to see them.',
         ),
         findsOneWidget,
@@ -270,7 +270,7 @@ void main() {
       await h.pump(tester, screen);
       await openMenu(tester);
       expect(
-        find.textContaining("2 saved links haven't synced yet"),
+        find.textContaining("2 changes haven't synced yet"),
         findsOneWidget,
       );
       await tester.tap(find.text('Sign out anyway'));
@@ -288,13 +288,13 @@ void main() {
       await openMenu(tester);
       expect(
         find.text(
-          'Some saved links may not have synced yet. Sign out anyway? '
-          'They will upload next time you sign in as this account. '
+          'Some changes may not have synced yet. Sign out anyway? '
+          'They will sync next time you sign in as this account. '
           'Your synced links stay in your account. Sign in again to see them.',
         ),
         findsOneWidget,
       );
-      expect(find.textContaining('0 saved links'), findsNothing);
+      expect(find.textContaining('0 changes'), findsNothing);
     });
 
     testWidgets('signed in: no sync entry in the menu', (tester) async {

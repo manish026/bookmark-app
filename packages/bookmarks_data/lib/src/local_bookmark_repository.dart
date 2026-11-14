@@ -208,6 +208,11 @@ final class LocalBookmarkRepository implements BookmarkRepository {
     Duration timeout = const Duration(seconds: 10),
   }) async => const Result.ok(null);
 
+  /// Every write is answered at once, so none is ever refused later.
+  @override
+  Future<Result<Set<String>>> rejectedAmong(Iterable<String> ids) async =>
+      const Result.ok({});
+
   @override
   Future<Result<List<Bookmark>>> findNeedingMetadata({
     int maxAttempts = 3,
