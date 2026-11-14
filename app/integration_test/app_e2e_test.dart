@@ -1,12 +1,15 @@
 // End-to-end tests: the real app composition (BookmarkApp, real
-// FirestoreBookmarkRepository, real HttpMetadataFetcher over a fake HTTP
-// client, real SharedPreferences queue) against the Firebase Auth and
-// Firestore emulators. Run with tool/e2e.sh.
+// FirestoreBookmarkRepository, real LocalBookmarkRepository guest store,
+// real HttpMetadataFetcher over a fake HTTP client, real SharedPreferences
+// queue and prompt state) against the Firebase Auth and Firestore emulators.
+// Run with tool/e2e.sh.
 
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:bookmarks_data/bookmarks_data.dart';
+import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:features_auth/features_auth.dart' show SignInScreen;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -38,6 +41,9 @@ const _goldenCommitBody =
 const _goldenId =
     'd8d4274fcac4a331a43dbd99b3370b6e05aa59d30b51d93f47e1243f83294cbc';
 
+const _emptyTitle = 'Save links from anywhere';
+const _promptTitle = 'Keep your links safe and on all your devices';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -45,145 +51,230 @@ void main() {
 
   setUpAll(initFirebaseForEmulators);
 
-  Future<void> start(WidgetTester tester) async {
-    h = await Harness.create();
+  Future<void> start(WidgetTester tester, {bool prompt = false}) async {
+    h = await Harness.create(prompt: prompt);
     addTearDown(() => h.dispose(tester));
     await h.pumpApp(tester);
   }
 
-  testWidgets('1 sign-in gate: nothing reaches Firestore before login', (
-    tester,
-  ) async {
+  testWidgets('a first run: the guest list with the 3-step guide, no '
+      'sign-in screen, nothing in Firestore', (tester) async {
     await start(tester);
-    final user = await h.createUser('gate');
 
-    await waitFor(tester, find.text('Continue with Google').hitTestable());
-    expect(find.text('Bookmarks'), findsNothing);
-    expect(find.byType(FloatingActionButton), findsNothing);
+    await waitFor(tester, find.text(_emptyTitle).hitTestable());
+    expect(find.text('Open any app'), findsOneWidget);
+    expect(find.text('Tap Share'), findsOneWidget);
+    expect(find.text('Pick Bookmarks'), findsOneWidget);
+    expect(find.text('Paste a link'), findsOneWidget);
+    expect(find.text('Add'), findsOneWidget);
+    expect(find.byType(SignInScreen), findsNothing);
+    expect(find.text('Continue with Google'), findsNothing);
 
     // Give the app time to do anything it might do on its own.
     await pumpFor(tester, const Duration(seconds: 3));
     expect(await h.rest.countAllBookmarks(), 0);
-    expect(find.text('Continue with Google'), findsOneWidget);
-
-    await h.signInViaUi(tester, user);
-    await waitFor(
-      tester,
-      find.text('Nothing saved yet — share a link from any app or tap Add'),
-    );
-    await pumpFor(tester, const Duration(seconds: 2));
-    expect(await h.rest.countAllBookmarks(), 0);
+    expect(h.factoryCalls, isEmpty);
   });
 
-  testWidgets('2 Add button: document written, then metadata arrives', (
-    tester,
-  ) async {
-    await start(tester);
-    final user = await h.createUser('add');
-    const raw = 'https://E2E-Add.example.org/articles/42/?utm_source=x#top';
-    const normalized = 'https://e2e-add.example.org/articles/42';
+  testWidgets('b guest Add: card at once, details fill in, then the soft '
+      'sign-in prompt once; "Not now" sticks', (tester) async {
+    await start(tester, prompt: true);
+    const raw = 'https://E2E-Guest.example.org/articles/42/?utm_source=x#top';
+    const normalized = 'https://e2e-guest.example.org/articles/42';
     final page = CannedPage(
-      title: 'The Answer Article',
-      description: 'Everything about 42',
+      title: 'The Guest Article',
+      description: 'Saved without an account',
       siteName: 'E2E Times',
     )..gate = Completer<void>();
     h.web.pages[normalized] = page;
+    await waitFor(tester, find.text(_emptyTitle).hitTestable());
 
-    await h.signInViaUi(tester, user);
     await h.addViaUi(tester, raw);
 
-    final id = idFor(normalized);
-    final doc = await eventually(
-      tester,
-      () => h.rest.bookmark(user.uid, id),
-      reason: 'document users/${user.uid}/bookmarks/$id never appeared',
-    );
-    expect(doc['url'], raw);
-    expect(doc['normalizedUrl'], normalized);
-    expect(doc['source'], 'web');
-    expect(doc['metadataStatus'], 'pending');
-    expect(doc['metadataAttempts'], 0);
-    expect(doc['status'], 'unread');
-    expect(doc['savedFrom'], 'add');
-    expect(doc['schemaVersion'], 1);
-    expect(doc['createdAt'], isA<TimestampString>());
-    expect(doc['updatedAt'], isA<TimestampString>());
-    expect(doc.containsKey('title'), isFalse);
-    expect((await h.rest.bookmarksOf(user.uid)).keys, [id]);
-
     // In the list before metadata: host as title, "fetching details".
-    await waitFor(tester, find.text('e2e-add.example.org'));
+    await waitFor(tester, find.text('e2e-guest.example.org'));
     expect(find.text('fetching details…'), findsOneWidget);
+    final pending = (await h.localBookmarks()).single;
+    expect(pending.url, raw);
+    expect(pending.normalizedUrl, normalized);
+    expect(pending.metadataStatus, MetadataStatus.pending);
+    await pumpFor(tester, const Duration(seconds: 1));
+    expect(find.text(_promptTitle), findsNothing);
 
     page.gate!.complete();
-    await waitFor(tester, find.text('The Answer Article'));
-    await waitForAbsent(tester, find.text('Add link'));
-    expect(find.text('Everything about 42'), findsOneWidget);
-    expect(find.text('E2E Times'), findsOneWidget);
-    expect(find.text('fetching details…'), findsNothing);
+    await waitFor(tester, find.text('The Guest Article'));
+    await waitFor(tester, find.text(_promptTitle));
+    expect(find.text('Saved without an account'), findsOneWidget);
+    final enriched = (await h.localBookmarks()).single;
+    expect(enriched.title, 'The Guest Article');
+    expect(enriched.metadataStatus, MetadataStatus.complete);
 
-    final enriched = (await h.rest.bookmark(user.uid, id))!;
-    expect(enriched['title'], 'The Answer Article');
-    expect(enriched['description'], 'Everything about 42');
-    expect(enriched['siteName'], 'E2E Times');
-    expect(enriched['metadataStatus'], 'complete');
-    expect(enriched['metadataAttempts'], 1);
-    expect(enriched['createdAt'], doc['createdAt']);
-    expect(h.web.requests.map((u) => '$u'), contains(normalized));
+    await tapWhenReady(tester, find.text('Not now'));
+    await waitForAbsent(tester, find.text(_promptTitle));
+    expect((await h.prompts.load()).promptsShown, 1);
+
+    const second = 'https://e2e-guest.example.org/second';
+    h.web.pages[second] = CannedPage(title: 'Second Guest Save');
+    await h.addViaUi(tester, second);
+    await waitFor(tester, find.text('Second Guest Save'));
+    await pumpFor(tester, const Duration(seconds: 2));
+    expect(find.text(_promptTitle), findsNothing);
+    expect((await h.prompts.load()).promptsShown, 1);
+    expect(await h.rest.countAllBookmarks(), 0);
+    expect(h.factoryCalls, isEmpty);
   });
 
-  testWidgets('3 share while signed in is saved immediately', (tester) async {
+  testWidgets('c guest share is saved locally at once', (tester) async {
     await start(tester);
-    final user = await h.createUser('share-in');
     const raw = 'https://e2e-share.example.org/story?id=3&fbclid=abc';
     const normalized = 'https://e2e-share.example.org/story?id=3';
     h.web.pages[normalized] = CannedPage(
-      title: 'Shared While Signed In',
+      title: 'Shared As Guest',
       description: 'desc',
     );
+    await waitFor(tester, find.text(_emptyTitle).hitTestable());
 
-    await h.signInViaUi(tester, user);
     h.shares.push(raw);
 
     await waitFor(tester, find.text('Saved to Bookmarks'));
-    final doc = (await h.rest.bookmark(user.uid, idFor(normalized)))!;
-    expect(doc['url'], raw);
-    expect(doc['savedFrom'], 'share');
-    await waitFor(tester, find.text('Shared While Signed In'));
-    expect(await h.queue.countFor(user.uid), 0);
+    await waitFor(tester, find.text('Shared As Guest'));
+    final saved = (await h.localBookmarks()).single;
+    expect(saved.url, raw);
+    expect(saved.savedFrom, SavedFrom.share);
+    expect(await h.queue.entriesFor(guestUid), isEmpty);
+    expect(await h.rest.countAllBookmarks(), 0);
   });
 
-  testWidgets('4 share while signed out is queued, then saved exactly once', (
+  testWidgets('d guest mode never touches Firestore', (tester) async {
+    await start(tester);
+    const added = 'https://e2e-local.example.org/added';
+    const shared = 'https://e2e-local.example.org/shared';
+    h.web.pages[added] = CannedPage(title: 'Local Added');
+    h.web.pages[shared] = CannedPage(title: 'Local Shared');
+    await waitFor(tester, find.text(_emptyTitle).hitTestable());
+
+    await h.addViaUi(tester, added);
+    await waitFor(tester, find.text('Local Added'));
+    await waitForAbsent(tester, find.text('Add link'));
+    h.shares.push(shared);
+    await waitFor(tester, find.text('Local Shared'));
+
+    await tester.drag(
+      find.ancestor(
+        of: find.text('Local Added'),
+        matching: find.byType(Dismissible),
+      ),
+      const Offset(-600, 0),
+    );
+    await waitFor(tester, find.text('Removed'));
+    await waitForAbsent(tester, find.text('Local Added'));
+    await tapWhenReady(tester, find.text('Undo'));
+    await waitFor(tester, find.text('Local Added'));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpFor(tester, const Duration(seconds: 3));
+
+    expect((await h.localBookmarks()).map((b) => b.url).toSet(), {
+      added,
+      shared,
+    });
+    expect(await h.rest.countAllBookmarks(), 0);
+    expect(h.factoryCalls, isEmpty);
+  });
+
+  testWidgets('e sign-in uploads the guest links once with their createdAt '
+      'and empties the guest store', (tester) async {
+    await start(tester, prompt: true);
+    final user = await h.createUser('migrate');
+    const first = 'https://e2e-migrate.example.org/one';
+    const second = 'https://e2e-migrate.example.org/two';
+    h.web.pages[first] = CannedPage(title: 'Guest Link One');
+    h.web.pages[second] = CannedPage(title: 'Guest Link Two');
+    await waitFor(tester, find.text(_emptyTitle).hitTestable());
+
+    await h.addViaUi(tester, first);
+    await waitFor(tester, find.text('Guest Link One'));
+    h.shares.push(second);
+    await waitFor(tester, find.text('Guest Link Two'));
+    final before = {for (final b in await h.localBookmarks()) b.id: b};
+    expect(before, hasLength(2));
+    expect(await h.rest.countAllBookmarks(), 0);
+
+    // Accept the soft prompt, then sign in on the sheet.
+    await waitFor(tester, find.text(_promptTitle));
+    await tapWhenReady(tester, find.text('Continue with Google'));
+    await h.signInFromSheet(tester, user);
+
+    await waitFor(tester, find.text('Added 2 saved links to your account'));
+    final docs = await eventually(tester, () async {
+      final d = await h.rest.bookmarksOf(user.uid);
+      return d.length == 2 ? d : null;
+    }, reason: 'guest links never reached the account');
+    expect(docs.keys.toSet(), before.keys.toSet());
+    for (final MapEntry(key: id, value: doc) in docs.entries) {
+      expect(
+        (doc['createdAt']! as TimestampString).dateTime,
+        before[id]!.createdAt.toUtc(),
+        reason: 'createdAt of $id is kept',
+      );
+      expect(doc['url'], before[id]!.url);
+      expect(doc['title'], before[id]!.title);
+    }
+    expect(await h.localBookmarks(), isEmpty);
+    expect(find.text('Guest Link One'), findsOneWidget);
+    expect(find.text('Guest Link Two'), findsOneWidget);
+    expect(await h.rest.countAllBookmarks(), 2);
+
+    // Exactly once: a later session start uploads nothing again (and says
+    // nothing; wait for the first message to leave so a new one would show).
+    await waitForAbsent(tester, find.textContaining('to your account'));
+    await h.tapSignOut(tester);
+    await h.waitForGuest(tester);
+    expect(find.text(_emptyTitle), findsOneWidget);
+    await h.signInViaUi(tester, user);
+    await waitFor(tester, find.text('Guest Link One'));
+    await pumpFor(tester, const Duration(seconds: 3));
+    final after = await h.rest.bookmarksOf(user.uid);
+    expect(after.keys.toSet(), docs.keys.toSet());
+    for (final id in docs.keys) {
+      expect(after[id]!['updatedAt'], docs[id]!['updatedAt']);
+    }
+    expect(find.textContaining('to your account'), findsNothing);
+  });
+
+  testWidgets('f second device: extension REST write appears live, enriched', (
     tester,
   ) async {
     await start(tester);
-    final user = await h.createUser('share-out');
-    const raw = 'https://e2e-queued.example.org/later?utm_campaign=z';
-    const normalized = 'https://e2e-queued.example.org/later';
-    h.web.pages[normalized] = CannedPage(
-      title: 'Queued Until Sign In',
-      description: 'desc',
+    final user = await h.createUser('device2');
+    h.web.pages['https://example.com/articles/1?a=1&b=2'] = CannedPage(
+      title: 'Golden Article',
+      description: 'Written by the share extension',
     );
 
-    await waitFor(tester, find.text('Continue with Google').hitTestable());
-    h.shares.push(raw);
-    await waitFor(tester, find.text('Sign in to save your link'));
-    expect(await h.queue.countFor(user.uid), 1);
-    expect(await h.rest.countAllBookmarks(), 0);
-
     await h.signInViaUi(tester, user);
-    await waitFor(tester, find.text('Queued Until Sign In'));
-    await pumpFor(tester, const Duration(seconds: 3));
+    await waitFor(tester, find.text(_emptyTitle));
 
-    expect(find.text('Queued Until Sign In'), findsOneWidget);
-    final docs = await h.rest.bookmarksOf(user.uid);
-    expect(docs.keys, [idFor(normalized)]);
-    expect(docs.values.single['savedFrom'], 'share');
-    expect(await h.rest.countAllBookmarks(), 1);
-    expect(await h.queue.countFor(user.uid), 0);
+    final body = _goldenCommitBody.replaceAll('UID_PLACEHOLDER', user.uid);
+    final response = await h.rest.commit(body, await h.auth.idToken());
+    expect(response.statusCode, 200, reason: response.body);
+    expect(idFor('https://example.com/articles/1?a=1&b=2'), _goldenId);
+
+    await waitFor(tester, find.text('Golden Article'));
+    final doc = await eventually(tester, () async {
+      final d = await h.rest.bookmark(user.uid, _goldenId);
+      return d?['metadataStatus'] == 'complete' ? d : null;
+    }, reason: 'the extension-written document was never enriched');
+    expect(doc['title'], 'Golden Article');
+    expect(doc['description'], 'Written by the share extension');
+    expect(doc['url'], 'https://example.com/articles/1?b=2&a=1');
+    expect(doc['savedFrom'], 'share');
+    expect(doc['metadataAttempts'], 1);
+    expect((await h.rest.bookmarksOf(user.uid)).keys, [_goldenId]);
   });
 
-  testWidgets('5 duplicate save with tracking params keeps one document', (
+  testWidgets('g duplicate save with tracking params keeps one document', (
     tester,
   ) async {
     await start(tester);
@@ -201,6 +292,8 @@ void main() {
     await waitFor(tester, find.text('Dedupe Me'));
     await waitForAbsent(tester, find.text('Add link'));
     final original = (await h.rest.bookmark(user.uid, id))!;
+    expect(original['savedFrom'], 'add');
+    expect(original['metadataStatus'], 'complete');
 
     // Firestore timestamps have microsecond precision; make sure a re-save
     // would visibly change createdAt if it overwrote the document.
@@ -225,7 +318,7 @@ void main() {
     expect(find.text('Dedupe Me'), findsOneWidget);
   });
 
-  testWidgets('6 swipe to delete, then undo restores', (tester) async {
+  testWidgets('h swipe to delete, then undo restores', (tester) async {
     await start(tester);
     final user = await h.createUser('undo');
     const url = 'https://e2e-undo.example.org/keep';
@@ -260,56 +353,22 @@ void main() {
     expect(find.text('Swipe Me Away'), findsOneWidget);
   });
 
-  testWidgets('7 second device: extension REST write appears live, enriched', (
-    tester,
-  ) async {
-    await start(tester);
-    final user = await h.createUser('device2');
-    h.web.pages['https://example.com/articles/1?a=1&b=2'] = CannedPage(
-      title: 'Golden Article',
-      description: 'Written by the share extension',
-    );
-
-    await h.signInViaUi(tester, user);
-    await waitFor(
-      tester,
-      find.text('Nothing saved yet — share a link from any app or tap Add'),
-    );
-
-    final body = _goldenCommitBody.replaceAll('UID_PLACEHOLDER', user.uid);
-    final response = await h.rest.commit(body, await h.auth.idToken());
-    expect(response.statusCode, 200, reason: response.body);
-    expect(idFor('https://example.com/articles/1?a=1&b=2'), _goldenId);
-
-    await waitFor(tester, find.text('Golden Article'));
-    final doc = await eventually(tester, () async {
-      final d = await h.rest.bookmark(user.uid, _goldenId);
-      return d?['metadataStatus'] == 'complete' ? d : null;
-    }, reason: 'the extension-written document was never enriched');
-    expect(doc['title'], 'Golden Article');
-    expect(doc['description'], 'Written by the share extension');
-    expect(doc['url'], 'https://example.com/articles/1?b=2&a=1');
-    expect(doc['savedFrom'], 'share');
-    expect(doc['metadataAttempts'], 1);
-    expect((await h.rest.bookmarksOf(user.uid)).keys, [_goldenId]);
-  });
-
   testWidgets(
-    '8 unsynced item: confirm sign-out, never uploaded to another account, '
-    'flushed for its owner',
+    'i sign-out returns to the guest list; another account gets nothing; an '
+    'unsynced item waits for its owner',
     (tester) async {
       await start(tester);
       final alice = await h.createUser('alice');
       final bob = await h.createUser('bob');
       const url = 'https://e2e-unsynced.example.org/offline-save';
+      const aliceOwn = 'https://e2e-unsynced.example.org/alice-synced';
       h.web.pages[url] = CannedPage(title: 'Saved Offline', description: 'd');
+      h.web.pages[aliceOwn] = CannedPage(title: 'Alice Synced');
 
       await h.signInViaUi(tester, alice);
-      await waitFor(
-        tester,
-        find.text('Nothing saved yet — share a link from any app or tap Add'),
-      );
-      await pumpFor(tester, const Duration(seconds: 1));
+      await h.addViaUi(tester, aliceOwn);
+      await waitFor(tester, find.text('Alice Synced'));
+      await waitForAbsent(tester, find.text('Add link'));
 
       // The iOS share extension could not reach Firestore and left the link
       // in the App Group inbox, tagged with Alice's uid (design 6.4). The
@@ -339,39 +398,75 @@ void main() {
         find.textContaining("1 saved link hasn't synced yet"),
         findsOneWidget,
       );
-      await tapWhenReady(tester, find.text('Sign out anyway'));
-      await waitFor(tester, find.text('Continue with Google').hitTestable());
-      expect(await h.queue.countFor(alice.uid), 1);
-      expect(await h.rest.countAllBookmarks(), 0);
-
-      // Bob signs in on the same device: Alice's link must not reach him.
-      await h.signInViaUi(tester, bob);
-      await waitFor(
-        tester,
-        find.text('Nothing saved yet — share a link from any app or tap Add'),
+      expect(
+        find.textContaining('Your synced links stay in your account'),
+        findsOneWidget,
       );
+      await tapWhenReady(tester, find.text('Sign out anyway'));
+      await h.waitForGuest(tester);
+
+      // Back in guest mode: the empty local list, not Alice's data.
+      expect(find.text(_emptyTitle), findsOneWidget);
+      expect(find.text('Alice Synced'), findsNothing);
+      expect(find.byType(SignInScreen), findsNothing);
+      expect(await h.localBookmarks(), isEmpty);
+      expect(await h.queue.countFor(alice.uid), 1);
+      expect((await h.rest.bookmarksOf(alice.uid)).keys, [idFor(aliceOwn)]);
+
+      // Bob signs in on the same device: nothing of Alice's reaches him.
+      await h.signInViaUi(tester, bob);
+      await waitFor(tester, find.text(_emptyTitle));
       await pumpFor(tester, const Duration(seconds: 3));
       expect(find.text('Saved Offline'), findsNothing);
+      expect(find.text('Alice Synced'), findsNothing);
       expect(await h.rest.bookmarksOf(bob.uid), isEmpty);
-      expect(await h.rest.countAllBookmarks(), 0);
       expect(await h.queue.countFor(alice.uid), 1);
 
       await h.tapSignOut(tester);
-      await waitFor(tester, find.text('Continue with Google').hitTestable());
+      await h.waitForGuest(tester);
       expect(find.text('Unsynced links'), findsNothing);
 
       // Alice signs back in: her link is flushed into her account.
       await h.signInViaUi(tester, alice);
       await waitFor(tester, find.text('Saved Offline'));
       final docs = await h.rest.bookmarksOf(alice.uid);
-      expect(docs.keys, [idFor(url)]);
-      expect(docs.values.single['savedFrom'], 'share');
+      expect(docs.keys.toSet(), {idFor(url), idFor(aliceOwn)});
+      expect(docs[idFor(url)]!['savedFrom'], 'share');
       expect(await h.rest.bookmarksOf(bob.uid), isEmpty);
       expect(await h.queue.countFor(alice.uid), 0);
     },
   );
 
-  testWidgets('9 security: user A cannot read user B over REST', (
+  testWidgets('j sign out, then sign in again in the same app session', (
+    tester,
+  ) async {
+    await start(tester);
+    final user = await h.createUser('again');
+    const url = 'https://e2e-again.example.org/after';
+    h.web.pages[url] = CannedPage(title: 'Saved After Re-Sign-In');
+
+    await h.signInViaUi(tester, user);
+    await h.tapSignOut(tester);
+    await h.waitForGuest(tester);
+    expect(find.text('Unsynced links'), findsNothing);
+    expect(find.text(_emptyTitle), findsOneWidget);
+
+    await h.signInViaUi(tester, user);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Bookmarks'), findsOneWidget);
+
+    // The re-created session works end to end.
+    await h.addViaUi(tester, url);
+    await waitFor(tester, find.text('Saved After Re-Sign-In'));
+    await eventually(
+      tester,
+      () => h.rest.bookmark(user.uid, idFor(url)),
+      reason: 'save after re-sign-in never reached Firestore',
+    );
+    expect(h.factoryCalls, [user.uid, user.uid]);
+  });
+
+  testWidgets('k security: user A cannot read user B over REST', (
     tester,
   ) async {
     await start(tester);
@@ -395,7 +490,7 @@ void main() {
     expect(ownWrite.statusCode, 200, reason: ownWrite.body);
     await waitFor(tester, find.text('Bob Private'));
     await h.tapSignOut(tester);
-    await waitFor(tester, find.text('Continue with Google').hitTestable());
+    await h.waitForGuest(tester);
 
     // Now signed in as Alice in the app.
     await h.signInViaUi(tester, alice);
@@ -416,22 +511,5 @@ void main() {
     // And Bob's document is still there.
     expect((await h.rest.bookmarksOf(bob.uid)).keys, [_goldenId]);
     expect(find.text('Bob Private'), findsNothing);
-  });
-
-  testWidgets('10 sign out, then sign in again in the same app session', (
-    tester,
-  ) async {
-    // Minimal reproduction of the sign-out -> sign-in path flows 8 and 9
-    // depend on: the list must be usable again after re-signing in.
-    await start(tester);
-    final user = await h.createUser('again');
-
-    await h.signInViaUi(tester, user);
-    await h.tapSignOut(tester);
-    await waitFor(tester, find.text('Continue with Google').hitTestable());
-    expect(find.text('Unsynced links'), findsNothing);
-
-    await h.signInViaUi(tester, user);
-    expect(find.text('Bookmarks'), findsOneWidget);
   });
 }

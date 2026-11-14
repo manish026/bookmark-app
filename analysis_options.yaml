@@ -13,6 +13,8 @@ analyzer:
     - "**/*.freezed.dart"
     - "**/generated/**"
     - "**/firebase_options.dart"
+    - "**/build/**"
+    - "**/.dart_tool/**"
 
 linter:
   rules:
@@ -21,7 +23,6 @@ linter:
     - avoid_dynamic_calls
     - avoid_print
     - avoid_catches_without_on_clauses
-    - avoid_returning_null_for_future
     - cancel_subscriptions
     - close_sinks
     - directives_ordering

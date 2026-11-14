@@ -14,6 +14,8 @@ class AppDependencies {
     required this.pendingQueue,
     required this.metadataFetcher,
     required this.bookmarkRepositoryFactory,
+    required this.localBookmarkRepository,
+    required this.promptStateStore,
     this.shareIntake,
     this.enrichmentEnabled = true,
     this.fetchMetadata = true,
@@ -21,8 +23,9 @@ class AppDependencies {
   });
 
   /// Applies the platform rules: on web there is no share intake, no
-  /// metadata fetching and no enrichment, and saves stay `pending` so a
-  /// native client enriches them later (design 6.4, 6.5).
+  /// metadata fetching and no enrichment, and saves (guest or signed in)
+  /// stay `pending` so a native client enriches them later (design 6.4,
+  /// 6.5).
   ///
   /// [clearLocalCache] runs after sign-out (design 6.3).
   factory AppDependencies.forPlatform({
@@ -32,6 +35,8 @@ class AppDependencies {
     required MetadataFetcher Function() nativeMetadataFetcher,
     required BookmarkRepositoryFactory bookmarkRepositoryFactory,
     required ShareIntake Function() shareIntake,
+    required BookmarkRepository localBookmarkRepository,
+    required PromptStateStore promptStateStore,
     Future<void> Function() clearLocalCache = _noop,
   }) {
     if (!isWeb) {
@@ -40,6 +45,8 @@ class AppDependencies {
         pendingQueue: pendingQueue,
         metadataFetcher: nativeMetadataFetcher(),
         bookmarkRepositoryFactory: bookmarkRepositoryFactory,
+        localBookmarkRepository: localBookmarkRepository,
+        promptStateStore: promptStateStore,
         shareIntake: shareIntake(),
         clearLocalCache: clearLocalCache,
       );
@@ -49,6 +56,8 @@ class AppDependencies {
       pendingQueue: pendingQueue,
       metadataFetcher: const _NoFetchMetadataFetcher(),
       bookmarkRepositoryFactory: bookmarkRepositoryFactory,
+      localBookmarkRepository: localBookmarkRepository,
+      promptStateStore: promptStateStore,
       enrichmentEnabled: false,
       fetchMetadata: false,
       clearLocalCache: clearLocalCache,
@@ -64,8 +73,16 @@ class AppDependencies {
   /// Link-preview fetcher.
   final MetadataFetcher metadataFetcher;
 
-  /// Called only for a signed-in uid, inside the signed-in scope.
+  /// Called only for a signed-in uid, inside the signed-in scope. Never
+  /// called in guest mode.
   final BookmarkRepositoryFactory bookmarkRepositoryFactory;
+
+  /// The device's guest store (design 6.10), one instance for the app's
+  /// lifetime. Used by the guest scope and as the migration source.
+  final BookmarkRepository localBookmarkRepository;
+
+  /// Persisted counters behind the soft sign-in prompt.
+  final PromptStateStore promptStateStore;
 
   /// Platform share sheet source; null where sharing into the app is not
   /// supported (web).

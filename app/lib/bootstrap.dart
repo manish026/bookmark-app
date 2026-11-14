@@ -66,6 +66,10 @@ Future<AppDependencies> bootstrap({
     bookmarkRepositoryFactory: (uid) =>
         FirestoreBookmarkRepository(firestore, uid),
     shareIntake: PlatformShareIntake.new,
+    // Guest mode (design 6.10): one device-local store for the app's
+    // lifetime, on SharedPreferences (browser storage on web).
+    localBookmarkRepository: LocalBookmarkRepository(),
+    promptStateStore: SharedPreferencesPromptStateStore(),
     clearLocalCache: () => FirestoreBootstrap.clearLocalCache(firestore),
   );
 }

@@ -28,14 +28,13 @@ void main() {
 
   tearDown(() => coordinator.dispose());
 
-  group('signed out', () {
-    test('queues the share untagged and raises the sign-in banner', () async {
+  group('no session yet (auth still unknown)', () {
+    test('queues the share untagged', () async {
       await coordinator.onShare('https://example.com/a');
 
       expect(queue.entries.single.url, 'https://example.com/a');
       expect(queue.entries.single.uid, isNull);
       expect(queue.entries.single.savedFrom, SavedFrom.share);
-      expect(coordinator.awaitingSignIn.value, isTrue);
       expect(events.single, isA<ShareQueued>());
     });
 
@@ -43,8 +42,124 @@ void main() {
       await coordinator.onShare('not a link');
 
       expect(queue.entries, isEmpty);
-      expect(coordinator.awaitingSignIn.value, isFalse);
       expect((events.single as ShareFailed).failure, isA<InvalidUrl>());
+    });
+
+    test(
+      'the first session to attach (the guest) gets the queued share',
+      () async {
+        await coordinator.onShare('https://example.com/cold');
+        events.clear();
+
+        await coordinator.attachSession(guestUid, save());
+
+        expect(repo.snapshot.single.url, 'https://example.com/cold');
+        expect(queue.entries, isEmpty);
+        expect((events.single as PendingFlushed).count, 1);
+      },
+    );
+  });
+
+  group('guest session', () {
+    test('saves the share straight into the guest store', () async {
+      await coordinator.attachSession(guestUid, save());
+      events.clear();
+
+      await coordinator.onShare('https://example.com/a');
+
+      expect(repo.snapshot.single.url, 'https://example.com/a');
+      expect(repo.snapshot.single.savedFrom, SavedFrom.share);
+      expect(queue.entries, isEmpty);
+      expect(events.single, isA<ShareSaved>());
+    });
+
+    test('a failed guest save stays queued tagged as the guest', () async {
+      await coordinator.attachSession(guestUid, save());
+      events.clear();
+      repo.upsertFailure = const Unknown('disk full');
+
+      await coordinator.onShare('https://example.com/a');
+
+      expect(queue.entries.single.uid, guestUid);
+      expect(events.single, isA<ShareDeferred>());
+    });
+
+    test('flushing drains the native inbox into the guest store but never '
+        "another account's entries", () async {
+      await coordinator.attachSession(guestUid, save());
+      events.clear();
+      queue.nativeInbox = [
+        PendingShare(
+          url: 'https://example.com/inbox',
+          savedFrom: SavedFrom.share,
+          queuedAt: DateTime.utc(2026),
+        ),
+        PendingShare(
+          url: 'https://example.com/theirs',
+          savedFrom: SavedFrom.share,
+          queuedAt: DateTime.utc(2026),
+          uid: 'u1',
+        ),
+      ];
+
+      await coordinator.flushPending();
+
+      expect(queue.drainCalls, 2);
+      expect(repo.snapshot.single.url, 'https://example.com/inbox');
+      expect(queue.entries.single.uid, 'u1');
+      expect((events.single as PendingFlushed).count, 1);
+    });
+  });
+
+  group('guest leftovers after sign-in', () {
+    PendingShare entry(String path, String? uid) => PendingShare(
+      url: 'https://example.com/$path',
+      savedFrom: SavedFrom.share,
+      queuedAt: DateTime.utc(2026),
+      uid: uid,
+    );
+
+    test('moves guest-tagged entries into the new account, never another '
+        "account's", () async {
+      await queue.enqueue(entry('guest', guestUid));
+      await queue.enqueue(entry('theirs', 'someone-else'));
+      await coordinator.attachSession('u1', save());
+      expect(repo.snapshot, isEmpty, reason: 'attach alone keeps them');
+      events.clear();
+
+      await coordinator.adoptGuestEntries('u1');
+
+      expect(repo.snapshot.single.url, 'https://example.com/guest');
+      expect(queue.entries.single.uid, 'someone-else');
+      expect((events.single as PendingFlushed).count, 1);
+    });
+
+    test(
+      'is ignored for the guest session itself and for a stale uid',
+      () async {
+        await queue.enqueue(entry('guest', guestUid));
+        await coordinator.attachSession(guestUid, save());
+        final flushedByAttach = repo.snapshot.length;
+        await repo.delete(repo.snapshot.single.id);
+        await queue.enqueue(entry('guest-2', guestUid));
+
+        await coordinator.adoptGuestEntries(guestUid);
+        await coordinator.adoptGuestEntries('u1');
+
+        expect(flushedByAttach, 1);
+        expect(repo.snapshot, isEmpty);
+        expect(queue.entries.single.url, 'https://example.com/guest-2');
+      },
+    );
+
+    test('a failed save keeps the entry for the next try', () async {
+      await queue.enqueue(entry('guest', guestUid));
+      await coordinator.attachSession('u1', save());
+      repo.upsertFailure = const Offline();
+
+      await coordinator.adoptGuestEntries('u1');
+
+      expect(queue.entries.single.uid, guestUid);
     });
   });
 
@@ -93,7 +208,6 @@ void main() {
 
       expect(repo.snapshot.map((b) => b.url), ['https://example.com/a']);
       expect(queue.entries, isEmpty);
-      expect(coordinator.awaitingSignIn.value, isFalse);
       expect((events.single as PendingFlushed).count, 1);
     });
 
@@ -131,7 +245,7 @@ void main() {
       expect((events.last as PendingFlushed).count, 1);
     });
 
-    test('flushPending is a no-op while signed out', () async {
+    test('flushPending is a no-op while no session is attached', () async {
       await coordinator.flushPending();
 
       expect(queue.drainCalls, 0);

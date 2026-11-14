@@ -8,11 +8,13 @@ It is the only package that imports the concrete `auth`, `bookmarks_data` and
 lib/
   main.dart                 calls bootstrapApp() and runs it
   bootstrap.dart            Firebase init, emulators, wiring -> AppDependencies
-  app.dart                  BookmarkApp: router, theme, share + resume handling
+  app.dart                  BookmarkApp: theme, session host, share + resume
   firebase_options.dart     FirebaseOptions from --dart-define (replaceable)
   config/app_config.dart    other --dart-define values
+  dev/                      EmulatorGoogleSignInGateway (USE_EMULATOR only)
   di/app_dependencies.dart  the injectable dependency set (+ web rules)
-  di/signed_in_scope.dart   per-uid ProviderScope (design 6.3)
+  di/session_host.dart      guest / per-uid ProviderScopes (design 6.3, 6.10)
+  di/guest_migrator.dart    guest store -> account upload on sign-in
   share/                    ShareIntake, ShareRouter, ShareCoordinator
 ```
 
@@ -25,19 +27,41 @@ lib/
   throws, `bootstrapApp()` shows a "Bookmarks could not start" screen instead.
 - `BookmarkApp(deps: ...)` takes everything from `AppDependencies`, so tests
   and e2e runs pass fakes.
-- Routes: `/splash` while auth is unknown, `/sign-in` when signed out, `/`
-  (bookmark list) when signed in. The router refreshes on every auth change.
-- `SignedInScope` creates a nested `ProviderScope`, keyed by uid, only while
-  signed in. The Firestore repository is created lazily inside it, so nothing
-  touches Firestore before sign-in, and signing out disposes it.
+- Guest first (design 6.10): there is no sign-in gate. The splash shows only
+  while the auth session is being restored; then the bookmark list opens,
+  either in guest mode or in the signed-in account. Sign-in is optional and
+  offered by a soft prompt after the first save has its details (bottom sheet
+  on narrow screens, banner on wide ones; "Not now" is remembered) and by
+  "Sync across devices" in the overflow menu.
+- `SessionHost` wraps the navigator in one `ProviderScope` per session:
+  - Guest: `LocalBookmarkRepository` (SharedPreferences; browser storage on
+    web), one instance for the app's lifetime. Guests never touch Firestore;
+    the Firestore repository factory is only ever called for a signed-in uid.
+  - Signed in: `FirestoreBookmarkRepository` for that uid, built lazily inside
+    the scope and disposed with it.
+  Each scope serves exactly one session; a session change shows the splash
+  for one frame so nothing (including the navigator) is carried over.
+- Guest to account: every signed-in session start runs `MigrateGuestBookmarks`
+  when the guest store is not empty. Links are upserted with their ids and
+  `createdAt`, and the guest store is cleared only after Firestore confirmed
+  the writes while the same user is still signed in. Success shows "Added N
+  saved links to your account"; a failure keeps the guest data quietly and is
+  retried at the next session start. Runs never overlap.
+- Sign-out runs the safe flow (flush, warn about unsynced items), clears the
+  Firestore cache, and returns to the guest list. Synced links stay in the
+  account; they are not copied to the device.
 - Shares (design 6.4): `ShareRouter` feeds the initial share and later shares
-  (deduplicated within 2 s) to `ShareCoordinator`. Signed in, a share is saved
-  at once. Signed out, it is queued locally and the sign-in screen shows
-  "Sign in to save your link". On sign-in and on every app resume the queue is
-  flushed (the iOS/macOS share-extension inbox is drained first). Entries
-  tagged to another account are never flushed.
-- Web: no share intake, no metadata fetching and no background enrichment. Web
-  saves stay `pending` so a native client enriches them later.
+  (deduplicated within 2 s) to `ShareCoordinator`, which saves them through
+  the current session (guest store or account) and says "Saved to
+  Bookmarks". A share that arrives before the session is restored is queued
+  and saved when the first session starts. On every session start and app
+  resume the queue is flushed for that session (the iOS/macOS
+  share-extension inbox is drained first); entries tagged to another account
+  are never flushed. After sign-in, entries left over from guest mode are
+  saved into the new account.
+- Web: no share intake, no metadata fetching and no background enrichment.
+  Web saves (guest or signed in) stay `pending` so a native client enriches
+  them later.
 
 ## Running
 
@@ -57,9 +81,19 @@ flutter run -d android --dart-define=USE_EMULATOR=true \
 ```
 
 The default Firebase options target the `demo-bookmark` project, which the
-emulators accept without credentials. Real Google sign-in still needs OAuth
-clients (see the checklist below). The Auth emulator's fake Google flow works
-on web.
+emulators accept without credentials.
+
+Sign-in against the emulators: with `USE_EMULATOR=true`, `bootstrap()` wires
+`EmulatorGoogleSignInGateway` (`lib/dev/`) instead of the real Google SDK.
+"Continue with Google" then signs in through the unchanged production path
+(`signInWithCredential`) with an unsigned emulator ID token for
+`dev@bookmark.test`, so it works on every platform without OAuth clients and
+always maps to the same emulator uid. A real backend rejects that token, and
+it is never used without `USE_EMULATOR=true`. Real Google sign-in needs OAuth
+clients (see the checklist below).
+
+Guest mode works without any of this: the app is fully usable before sign-in,
+and Firebase is only initialised, not used, until the user signs in.
 
 ### Against a real Firebase project
 
@@ -90,18 +124,32 @@ Tests use fakes from `package:core/testing.dart` and
 `package:bookmarks_domain/testing.dart`; they never reach the network or a
 real Firebase.
 
+End-to-end flows (`integration_test/`) run the real app composition against
+the Auth and Firestore emulators (ports 9099/8080 from `firebase/firebase.json`)
+on a device or simulator:
+
+```sh
+DEVICE=<flutter device id> tool/e2e.sh                      # iOS sim, macOS
+DEVICE=emulator-5554 EMULATOR_HOST=10.0.2.2 tool/e2e.sh     # Android emulator
+```
+
+They cover the guest first run, guest add/share with the soft prompt, guest
+never writing Firestore, the guest-to-account upload, a second device's
+extension write, dedupe, delete/undo, account switching with unsynced items,
+sign-out/sign-in in one session, and the security rules.
+
 ## dart-define reference
 
 | Name | Default | Purpose |
 |---|---|---|
-| `FIREBASE_API_KEY` | `demo-api-key` | Firebase API key |
+| `FIREBASE_API_KEY` | `AIzaSyDemoKeyDemoKeyDemoKeyDemoKey00000` | Firebase API key. The default is fake but well-formed (the iOS/macOS SDK aborts on a malformed key); the emulators accept any key |
 | `FIREBASE_APP_ID` | `1:<sender>:<platform>:0000000000000000` | Firebase app id for this platform |
 | `FIREBASE_MESSAGING_SENDER_ID` | `000000000000` | Sender id (project number) |
 | `FIREBASE_PROJECT_ID` | `demo-bookmark` | Project id; `demo-*` ids are emulator-only |
 | `FIREBASE_AUTH_DOMAIN` | `<project>.firebaseapp.com` | Web only |
 | `FIREBASE_STORAGE_BUCKET` | `<project>.appspot.com` | Storage bucket |
 | `FIREBASE_IOS_BUNDLE_ID` | `dev.bookmarkinbox.app` | iOS/macOS only |
-| `USE_EMULATOR` | `false` | Use the Auth and Firestore emulators |
+| `USE_EMULATOR` | `false` | Use the Auth and Firestore emulators and the dev emulator Google sign-in (`EmulatorGoogleSignInGateway`) |
 | `EMULATOR_HOST` | `localhost` | Emulator host; `10.0.2.2` from the Android emulator |
 | `AUTH_EMULATOR_PORT` | `9099` | Must match `firebase/firebase.json` |
 | `FIRESTORE_EMULATOR_PORT` | `8080` | Must match `firebase/firebase.json` |

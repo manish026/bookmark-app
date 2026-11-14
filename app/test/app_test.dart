@@ -1,5 +1,6 @@
-import 'package:bookmark_app/app.dart';
-import 'package:bookmark_app/di/signed_in_scope.dart';
+import 'dart:async';
+
+import 'package:bookmark_app/di/session_host.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
 import 'package:features_auth/features_auth.dart';
@@ -9,98 +10,58 @@ import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
 
-const _banner = 'Sign in to save your link';
+const _emptyTitle = 'Save links from anywhere';
+const _promptTitle = 'Keep your links safe and on all your devices';
+
+Bookmark _bookmark(String url, DateTime createdAt, {String? title}) => Bookmark(
+  id: bookmarkIdFor(url),
+  url: url,
+  normalizedUrl: url,
+  source: BookmarkSource.web,
+  metadataStatus: title == null
+      ? MetadataStatus.pending
+      : MetadataStatus.complete,
+  status: BookmarkStatus.unread,
+  createdAt: createdAt,
+  updatedAt: createdAt,
+  savedFrom: SavedFrom.add,
+  title: title,
+);
 
 void main() {
   late Harness h;
 
   tearDown(() => h.dispose());
 
-  group('auth gate', () {
-    testWidgets('unknown shows the splash, then follows every auth change', (
-      tester,
-    ) async {
+  group('launch', () {
+    testWidgets('unknown shows only the splash, then the guest list; no '
+        'sign-in screen anywhere', (tester) async {
       h = Harness(initialState: const AuthUnknown());
       await h.pumpApp(tester);
 
       expect(find.byKey(const ValueKey('splash')), findsOneWidget);
-      expect(find.byType(SignInScreen), findsNothing);
       expect(find.byType(BookmarkListScreen), findsNothing);
 
-      h.auth.emit(const SignedOut());
-      await h.settle(tester);
-      expect(find.byType(SignInScreen), findsOneWidget);
+      await h.signOut(tester);
+
       expect(find.byKey(const ValueKey('splash')), findsNothing);
-
-      h.auth.emit(Harness.signedIn);
-      await h.settle(tester);
       expect(find.byType(BookmarkListScreen), findsOneWidget);
+      expect(find.text(_emptyTitle), findsOneWidget);
       expect(find.byType(SignInScreen), findsNothing);
-
-      h.auth.emit(const SignedOut());
-      await h.settle(tester);
-      expect(find.byType(SignInScreen), findsOneWidget);
-      expect(find.byType(BookmarkListScreen), findsNothing);
+      expect(h.factoryCalls, isEmpty);
     });
 
-    testWidgets('signing out and back in again shows a working list', (
+    testWidgets('signed out at launch opens the guest list directly', (
       tester,
     ) async {
-      h = Harness(initialState: Harness.signedIn);
+      h = Harness();
       await h.pumpApp(tester);
-      expect(find.byType(BookmarkListScreen), findsOneWidget);
 
-      h.auth.emit(const SignedOut());
-      await h.settle(tester);
-      expect(find.byType(SignInScreen), findsOneWidget);
-
-      h.auth.emit(Harness.signedIn);
-      await h.settle(tester);
-      expect(tester.takeException(), isNull);
       expect(find.byType(BookmarkListScreen), findsOneWidget);
+      expect(find.text('Paste a link'), findsOneWidget);
       expect(find.byType(SignInScreen), findsNothing);
-
-      h.auth.emit(const SignedOut());
-      await h.settle(tester);
-      h.auth.emit(Harness.signedIn);
-      await h.settle(tester);
-      expect(tester.takeException(), isNull);
-      expect(find.byType(BookmarkListScreen), findsOneWidget);
+      expect(h.factoryCalls, isEmpty);
     });
-
-    testWidgets(
-      'signing back in while the signed-out list is still animating away '
-      'does not duplicate the shell navigator',
-      (tester) async {
-        // Real devices: the user (or a fast emulator sign-in) signs in again
-        // before the old list page's exit transition has finished, so the
-        // old shell page is still mounted when the new one is built.
-        h = Harness(initialState: Harness.signedIn);
-        await h.pumpApp(tester);
-        expect(find.byType(BookmarkListScreen), findsOneWidget);
-
-        h.auth.emit(const SignedOut());
-        for (
-          var i = 0;
-          i < 10 && find.byType(SignInScreen).evaluate().isEmpty;
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        expect(find.byType(SignInScreen), findsOneWidget);
-        expect(
-          find.byType(SignedInScope, skipOffstage: false),
-          findsOneWidget,
-          reason: 'old page must still be mid-transition for this test',
-        );
-
-        h.auth.emit(Harness.signedIn);
-        await h.settle(tester);
-        expect(tester.takeException(), isNull);
-        expect(find.byType(BookmarkListScreen), findsOneWidget);
-        expect(find.byType(SignInScreen), findsNothing);
-      },
-    );
 
     testWidgets('signed in at launch goes straight to the list', (
       tester,
@@ -112,68 +73,387 @@ void main() {
       expect(h.factoryCalls, ['test-uid']);
     });
 
-    testWidgets('signing in from the sign-in screen opens the list', (
+    testWidgets('unknown then signed in builds the account scope only', (
+      tester,
+    ) async {
+      h = Harness(initialState: const AuthUnknown());
+      await h.pumpApp(tester);
+
+      await h.signIn(tester);
+
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+      expect(h.factoryCalls, ['test-uid']);
+    });
+  });
+
+  group('guest mode', () {
+    testWidgets('Add saves into the guest store at once, without a banner', (
       tester,
     ) async {
       h = Harness();
       await h.pumpApp(tester);
+
+      await h.add(tester, 'https://example.com/add');
+
+      expect(h.localStore.snapshot.single.url, 'https://example.com/add');
+      expect(h.localStore.snapshot.single.savedFrom, SavedFrom.add);
+      expect(find.text('example.com'), findsOneWidget);
+      expect(find.text('Sign in to save your link'), findsNothing);
+      expect(h.store.snapshot, isEmpty);
+    });
+
+    testWidgets('never builds the Firestore repository: add, share, delete, '
+        'undo and resume', (tester) async {
+      h = Harness();
+      await h.pumpApp(tester);
+
+      await h.add(tester, 'https://example.com/a');
+      await h.share(tester, 'https://example.com/b');
+      await tester.drag(find.byType(Dismissible).first, const Offset(-600, 0));
+      await h.settle(tester);
+      await tester.tap(find.text('Undo'));
+      await h.settle(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await h.settle(tester);
+
+      expect(h.factoryCalls, isEmpty);
+      expect(h.localStore.snapshot, hasLength(2));
+    });
+
+    testWidgets('a share is saved locally with a confirmation, no queue', (
+      tester,
+    ) async {
+      h = Harness();
+      await h.pumpApp(tester);
+
+      await h.share(tester, 'https://example.com/shared');
+
+      expect(h.localStore.snapshot.single.url, 'https://example.com/shared');
+      expect(h.localStore.snapshot.single.savedFrom, SavedFrom.share);
+      expect(find.text('Saved to Bookmarks'), findsOneWidget);
+      expect(h.queue.entries, isEmpty);
+    });
+
+    testWidgets('an invalid share shows an error and saves nothing', (
+      tester,
+    ) async {
+      h = Harness();
+      await h.pumpApp(tester);
+
+      await h.share(tester, 'mailto:a@b.c');
+
+      expect(find.text("That doesn't look like a web link"), findsOneWidget);
+      expect(h.localStore.snapshot, isEmpty);
+      expect(h.queue.entries, isEmpty);
+    });
+
+    testWidgets('a cold-start share while auth is unknown is queued, then '
+        'saved once into the guest store', (tester) async {
+      h = Harness(
+        initialState: const AuthUnknown(),
+        initialShare: 'https://example.com/cold',
+      );
+      await h.pumpApp(tester);
+
+      expect(h.queue.entries.single.url, 'https://example.com/cold');
+      expect(h.queue.entries.single.uid, isNull);
+
+      await h.signOut(tester);
+
+      expect(h.localStore.snapshot.single.url, 'https://example.com/cold');
+      expect(h.queue.entries, isEmpty);
+      expect(h.local.upserts, 1);
+      expect(find.text('Saved 1 shared link'), findsOneWidget);
+    });
+
+    testWidgets('resume drains the native inbox into the guest store, but '
+        "never another account's entries", (tester) async {
+      h = Harness();
+      await h.pumpApp(tester);
+      h.queue.nativeInbox = [
+        PendingShare(
+          url: 'https://example.com/from-extension',
+          savedFrom: SavedFrom.share,
+          queuedAt: DateTime.utc(2026),
+        ),
+        PendingShare(
+          url: 'https://example.com/theirs',
+          savedFrom: SavedFrom.share,
+          queuedAt: DateTime.utc(2026),
+          uid: 'someone-else',
+        ),
+      ];
+      final drainsBefore = h.queue.drainCalls;
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await h.settle(tester);
+
+      expect(h.queue.drainCalls, drainsBefore + 1);
+      expect(
+        h.localStore.snapshot.single.url,
+        'https://example.com/from-extension',
+      );
+      expect(h.queue.entries.single.uid, 'someone-else');
+      expect(find.text('Saved 1 shared link'), findsOneWidget);
+    });
+
+    testWidgets('"Sync across devices" opens the sign-in sheet, which signs '
+        'in and lands on the account list', (tester) async {
+      h = Harness();
+      await h.pumpApp(tester);
+
+      await tester.tap(find.byTooltip('More options'));
+      await h.settle(tester);
+      await tester.tap(find.text('Sync across devices'));
+      await h.settle(tester);
+      expect(find.byType(SignInSheet), findsOneWidget);
 
       await tester.tap(find.text('Continue with Google'));
       await h.settle(tester);
 
       expect(h.auth.signInCalls, 1);
+      expect(find.byType(SignInSheet), findsNothing);
       expect(find.byType(BookmarkListScreen), findsOneWidget);
-    });
-
-    test('redirect table', () {
-      expect(authRedirect(const AuthUnknown(), '/'), '/splash');
-      expect(authRedirect(const AuthUnknown(), '/splash'), isNull);
-      expect(authRedirect(const SignedOut(), '/'), '/sign-in');
-      expect(authRedirect(const SignedOut(), '/splash'), '/sign-in');
-      expect(authRedirect(const SignedOut(), '/sign-in'), isNull);
-      expect(authRedirect(Harness.signedIn, '/sign-in'), '/');
-      expect(authRedirect(Harness.signedIn, '/splash'), '/');
-      expect(authRedirect(Harness.signedIn, '/'), isNull);
-    });
-  });
-
-  group('nothing before login', () {
-    testWidgets('no repository is built while signed out or unknown', (
-      tester,
-    ) async {
-      h = Harness(initialState: const AuthUnknown());
-      await h.pumpApp(tester);
-      h.auth.emit(const SignedOut());
-      await h.settle(tester);
-      await h.share(tester, 'https://example.com/a');
-
-      expect(h.factoryCalls, isEmpty);
-
-      h.auth.emit(Harness.signedIn);
-      await h.settle(tester);
-
       expect(h.factoryCalls, ['test-uid']);
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a new account gets its own repository', (tester) async {
-      h = Harness(initialState: Harness.signedIn);
-      await h.pumpApp(tester);
-      h.auth.emit(const SignedOut());
-      await h.settle(tester);
-      h.auth.emit(const SignedIn(AuthUser(uid: 'second')));
-      await h.settle(tester);
-
-      expect(h.factoryCalls, ['test-uid', 'second']);
-      expect(find.byType(BookmarkListScreen), findsOneWidget);
-    });
-  });
-
-  group('share', () {
-    testWidgets('while signed out it is queued, bannered, then flushed once '
-        'after sign-in; another account\'s entry is left alone', (
+    testWidgets('web flags: guest saves stay pending and fetch nothing', (
       tester,
     ) async {
       h = Harness();
+      h.fetcher.script(
+        'https://example.com/web',
+        const Ok(Metadata(title: 'Rich')),
+      );
+      await h.pumpApp(tester, fetchMetadata: false);
+
+      await h.add(tester, 'https://example.com/web');
+
+      expect(
+        h.localStore.snapshot.single.metadataStatus,
+        MetadataStatus.pending,
+      );
+      expect(h.fetcher.calls, isEmpty);
+      expect(
+        tester.widget<EnrichmentRunner>(find.byType(EnrichmentRunner)).enabled,
+        isFalse,
+      );
+    });
+
+    testWidgets('guest saves fetch metadata on native', (tester) async {
+      h = Harness();
+      h.fetcher.script(
+        'https://example.com/rich',
+        const Ok(Metadata(title: 'Rich Title')),
+      );
+      await h.pumpApp(tester);
+
+      await h.add(tester, 'https://example.com/rich');
+
+      expect(h.localStore.snapshot.single.title, 'Rich Title');
+      expect(find.text('Rich Title'), findsOneWidget);
+    });
+  });
+
+  group('soft sign-in prompt', () {
+    testWidgets('appears once after the first card has its details; "Not '
+        'now" is persisted and it does not come back this session', (
+      tester,
+    ) async {
+      h = Harness(prompt: true);
+      h.fetcher.script(
+        'https://example.com/first',
+        const Ok(Metadata(title: 'First Card')),
+      );
+      h.gatedFetcher.gate = Completer<void>();
+      await h.pumpApp(tester, enrichmentEnabled: true);
+
+      await h.add(tester, 'https://example.com/first');
+      expect(find.text('example.com'), findsOneWidget);
+      expect(find.text(_promptTitle), findsNothing);
+
+      h.gatedFetcher.gate!.complete();
+      await h.settle(tester);
+      expect(find.text('First Card'), findsOneWidget);
+      expect(find.text(_promptTitle), findsOneWidget);
+      expect(h.promptStore.state.promptsShown, 1);
+
+      await tester.tap(find.text('Not now'));
+      await h.settle(tester);
+      expect(find.text(_promptTitle), findsNothing);
+      expect(h.auth.signInCalls, 0);
+
+      h.fetcher.script(
+        'https://example.com/second',
+        const Ok(Metadata(title: 'Second Card')),
+      );
+      await h.add(tester, 'https://example.com/second');
+      await h.add(tester, 'https://example.com/third');
+      expect(find.text(_promptTitle), findsNothing);
+      expect(h.promptStore.state.promptsShown, 1);
+      expect(h.promptStore.state.saveCount, 3);
+    });
+
+    testWidgets('"Continue with Google" in the prompt opens the sign-in '
+        'sheet', (tester) async {
+      h = Harness(prompt: true);
+      await h.pumpApp(tester);
+
+      await h.add(tester, 'https://example.com/first');
+      expect(find.text(_promptTitle), findsOneWidget);
+      await tester.tap(find.text('Continue with Google'));
+      await h.settle(tester);
+
+      expect(find.byType(SignInSheet), findsOneWidget);
+    });
+
+    testWidgets('after signing out, the first guest save offers it again '
+        '(every session starts fresh)', (tester) async {
+      h = Harness(initialState: Harness.signedIn, prompt: true);
+      await h.pumpApp(tester);
+      await h.add(tester, 'https://example.com/account');
+
+      await h.signOut(tester);
+      await h.add(tester, 'https://example.com/guest');
+
+      expect(h.localStore.snapshot.single.url, 'https://example.com/guest');
+      expect(find.text(_promptTitle), findsOneWidget);
+    });
+
+    testWidgets('a signed-in user never sees it', (tester) async {
+      h = Harness(initialState: Harness.signedIn, prompt: true);
+      await h.pumpApp(tester);
+
+      await h.add(tester, 'https://example.com/first');
+
+      expect(h.store.snapshot, hasLength(1));
+      expect(find.text(_promptTitle), findsNothing);
+      expect(h.promptStore.state.promptsShown, 0);
+    });
+  });
+
+  group('guest to account', () {
+    testWidgets('guest links upload once on sign-in, keep createdAt, the '
+        'guest store empties and the merged list shows', (tester) async {
+      h = Harness();
+      await h.localStore.upsert(
+        _bookmark('https://example.com/g1', DateTime.utc(2026, 1, 1)),
+      );
+      await h.localStore.upsert(
+        _bookmark('https://example.com/g2', DateTime.utc(2026, 1, 2)),
+      );
+      await h.store.upsert(
+        _bookmark(
+          'https://example.com/acct',
+          DateTime.utc(2025, 6, 1),
+          title: 'From Another Device',
+        ),
+      );
+      await h.pumpApp(tester);
+
+      await h.signIn(tester);
+
+      expect(h.localStore.snapshot, isEmpty);
+      final byUrl = {for (final b in h.store.snapshot) b.url: b};
+      expect(byUrl.keys, hasLength(3));
+      expect(
+        byUrl['https://example.com/g1']!.createdAt,
+        DateTime.utc(2026, 1, 1),
+      );
+      expect(find.text('Added 2 saved links to your account'), findsOneWidget);
+      expect(find.text('From Another Device'), findsOneWidget);
+      expect(find.text('example.com'), findsNWidgets(2));
+      final uploads = h.repo.upserts;
+      expect(uploads, 2);
+
+      await h.signOut(tester);
+      await h.signIn(tester);
+
+      expect(h.repo.upserts, uploads, reason: 'migrated exactly once');
+    });
+
+    testWidgets('one link uses the singular message', (tester) async {
+      h = Harness();
+      await h.localStore.upsert(
+        _bookmark('https://example.com/g1', DateTime.utc(2026)),
+      );
+      await h.pumpApp(tester);
+
+      await h.signIn(tester);
+
+      expect(find.text('Added 1 saved link to your account'), findsOneWidget);
+    });
+
+    testWidgets('an empty guest store migrates nothing and says nothing', (
+      tester,
+    ) async {
+      h = Harness();
+      await h.pumpApp(tester);
+
+      await h.signIn(tester);
+
+      expect(h.repo.upserts, 0);
+      expect(find.textContaining('to your account'), findsNothing);
+    });
+
+    testWidgets('a failed upload keeps the guest data quietly and retries at '
+        'the next session start', (tester) async {
+      h = Harness();
+      await h.localStore.upsert(
+        _bookmark('https://example.com/g1', DateTime.utc(2026)),
+      );
+      h.store.upsertFailure = const Offline();
+      await h.pumpApp(tester);
+
+      await h.signIn(tester);
+
+      expect(h.localStore.snapshot, hasLength(1));
+      expect(find.textContaining('to your account'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+
+      h.store.upsertFailure = null;
+      await h.signOut(tester);
+      expect(find.text('example.com'), findsOneWidget, reason: 'still local');
+      await h.signIn(tester);
+
+      expect(h.localStore.snapshot, isEmpty);
+      expect(h.store.snapshot.single.url, 'https://example.com/g1');
+      expect(find.text('Added 1 saved link to your account'), findsOneWidget);
+    });
+
+    testWidgets('signing out while the upload is unconfirmed keeps the guest '
+        'data', (tester) async {
+      h = Harness();
+      await h.localStore.upsert(
+        _bookmark('https://example.com/g1', DateTime.utc(2026)),
+      );
+      h.repo.gate = Completer<void>();
+      await h.pumpApp(tester);
+
+      await h.signIn(tester);
+      await h.signOut(tester);
+      h.repo.gate!.complete();
+      await h.settle(tester);
+
+      expect(h.localStore.snapshot, hasLength(1));
+      expect(find.textContaining('to your account'), findsNothing);
+      expect(find.text('example.com'), findsOneWidget);
+    });
+
+    testWidgets('guest-tagged queue leftovers move into the new account; '
+        "another account's entry stays", (tester) async {
+      h = Harness();
+      await h.queue.enqueue(
+        PendingShare(
+          url: 'https://example.com/leftover',
+          savedFrom: SavedFrom.share,
+          queuedAt: DateTime.utc(2026),
+          uid: guestUid,
+        ),
+      );
       await h.queue.enqueue(
         PendingShare(
           url: 'https://example.com/theirs',
@@ -182,52 +462,125 @@ void main() {
           uid: 'someone-else',
         ),
       );
+      h.localStore.upsertFailure = const Unknown('disk full');
       await h.pumpApp(tester);
+      expect(h.queue.entries, hasLength(2), reason: 'guest save failed');
 
-      await h.share(tester, 'https://example.com/mine');
+      await h.signIn(tester);
 
-      expect(find.byType(SignInScreen), findsOneWidget);
-      expect(find.text(_banner), findsOneWidget);
-      expect(h.store.snapshot, isEmpty);
-      expect(
-        h.queue.entries.map((e) => e.url),
-        contains('https://example.com/mine'),
-      );
-
-      await tester.tap(find.text('Continue with Google'));
-      await h.settle(tester);
-
-      expect(h.store.snapshot.map((b) => b.url), ['https://example.com/mine']);
-      expect(h.repo.upserts, 1);
+      expect(h.store.snapshot.single.url, 'https://example.com/leftover');
       expect(h.queue.entries.single.uid, 'someone-else');
-      expect(find.text('Saved 1 shared link'), findsOneWidget);
-      expect(find.text(_banner), findsNothing);
+    });
+  });
 
-      // Resuming does not save it again.
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  group('account to guest', () {
+    testWidgets('sign-out returns to the empty guest list, not the account '
+        'data, and clears the cache once', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      await h.store.upsert(
+        _bookmark(
+          'https://example.com/acct',
+          DateTime.utc(2026),
+          title: 'Account Only',
+        ),
+      );
+      await h.pumpApp(tester);
+      expect(find.text('Account Only'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('More options'));
       await h.settle(tester);
-      expect(h.repo.upserts, 1);
+      await tester.tap(find.text('Sign out'));
+      await h.settle(tester);
+
+      expect(h.auth.signOutCalls, 1);
+      expect(h.clearCacheCalls, 1);
+      expect(find.text('Account Only'), findsNothing);
+      expect(find.text(_emptyTitle), findsOneWidget);
+      expect(find.byType(SignInScreen), findsNothing);
     });
 
-    testWidgets('cold-start share before auth resolves is flushed after '
-        'sign-in', (tester) async {
-      h = Harness(
-        initialState: const AuthUnknown(),
-        initialShare: 'https://example.com/cold',
-      );
+    testWidgets('a new account gets its own repository', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
       await h.pumpApp(tester);
 
-      expect(h.queue.entries.single.url, 'https://example.com/cold');
+      await h.signOut(tester);
+      await h.signIn(tester, const AuthUser(uid: 'second'));
 
+      expect(h.factoryCalls, ['test-uid', 'second']);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+    });
+
+    testWidgets('signing out and back in again shows a working list', (
+      tester,
+    ) async {
+      h = Harness(initialState: Harness.signedIn);
+      await h.pumpApp(tester);
+
+      for (var i = 0; i < 2; i++) {
+        await h.signOut(tester);
+        expect(find.text(_emptyTitle), findsOneWidget);
+        await h.signIn(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(BookmarkListScreen), findsOneWidget);
+      }
+      expect(h.factoryCalls, ['test-uid', 'test-uid', 'test-uid']);
+
+      await h.add(tester, 'https://example.com/after');
+      expect(h.store.snapshot.single.url, 'https://example.com/after');
+    });
+
+    testWidgets('signing back in a frame after signing out never duplicates '
+        'a key or reuses the old scope', (tester) async {
+      // Regression: a fast sign-in right after sign-out used to rebuild the
+      // previous session's page as well, mounting a navigator GlobalKey
+      // twice. Each scope must serve exactly one session.
+      h = Harness(initialState: Harness.signedIn);
+      await h.pumpApp(tester);
+
+      h.auth.emit(const SignedOut());
+      await tester.pump(const Duration(milliseconds: 16));
       h.auth.emit(Harness.signedIn);
       await h.settle(tester);
 
-      expect(h.store.snapshot.single.url, 'https://example.com/cold');
-      expect(h.queue.entries, isEmpty);
-      expect(h.repo.upserts, 1);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+      expect(h.factoryCalls, ['test-uid', 'test-uid']);
+      expect(h.clearCacheCalls, 1);
     });
 
+    testWidgets('sign-out and sign-in in the same frame still starts a fresh '
+        'session', (tester) async {
+      h = Harness(initialState: Harness.signedIn);
+      await h.pumpApp(tester);
+
+      h.auth
+        ..emit(const SignedOut())
+        ..emit(Harness.signedIn);
+      await h.settle(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+      expect(find.byType(SessionHost), findsOneWidget);
+      expect(h.factoryCalls, ['test-uid', 'test-uid']);
+    });
+
+    testWidgets('a rebuild with the same uid keeps the session', (
+      tester,
+    ) async {
+      h = Harness(initialState: Harness.signedIn);
+      await h.pumpApp(tester);
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await h.settle(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(h.factoryCalls, ['test-uid']);
+      expect(find.byType(BookmarkListScreen), findsOneWidget);
+    });
+  });
+
+  group('signed-in shares', () {
     testWidgets('initial share while signed in is saved', (tester) async {
       h = Harness(
         initialState: Harness.signedIn,
@@ -237,6 +590,22 @@ void main() {
 
       expect(h.store.snapshot.single.url, 'https://example.com/initial');
       expect(h.store.snapshot.single.savedFrom, SavedFrom.share);
+    });
+
+    testWidgets('a cold-start share before auth resolves goes to the account '
+        'that signs in', (tester) async {
+      h = Harness(
+        initialState: const AuthUnknown(),
+        initialShare: 'https://example.com/cold',
+      );
+      await h.pumpApp(tester);
+
+      await h.signIn(tester);
+
+      expect(h.store.snapshot.single.url, 'https://example.com/cold');
+      expect(h.localStore.snapshot, isEmpty);
+      expect(h.queue.entries, isEmpty);
+      expect(h.repo.upserts, 1);
     });
 
     testWidgets('while signed in it is saved with a confirmation', (
@@ -264,18 +633,6 @@ void main() {
       expect(h.queue.entries, isEmpty);
     });
 
-    testWidgets('an invalid share while signed out shows an error and no '
-        'banner', (tester) async {
-      h = Harness();
-      await h.pumpApp(tester);
-
-      await h.share(tester, 'mailto:a@b.c');
-
-      expect(find.text("That doesn't look like a web link"), findsOneWidget);
-      expect(find.text(_banner), findsNothing);
-      expect(h.queue.entries, isEmpty);
-    });
-
     testWidgets('the same link shared twice within the window is saved once', (
       tester,
     ) async {
@@ -290,9 +647,8 @@ void main() {
       expect(h.repo.upserts, 1);
     });
 
-    testWidgets('resume drains the native inbox and reports the count', (
-      tester,
-    ) async {
+    testWidgets('resume drains the native inbox and reports the count; '
+        "another account's entry is left alone", (tester) async {
       h = Harness(initialState: Harness.signedIn);
       await h.pumpApp(tester);
       h.queue.nativeInbox = [
@@ -301,6 +657,12 @@ void main() {
           savedFrom: SavedFrom.share,
           queuedAt: DateTime.utc(2026),
           uid: 'test-uid',
+        ),
+        PendingShare(
+          url: 'https://example.com/theirs',
+          savedFrom: SavedFrom.share,
+          queuedAt: DateTime.utc(2026),
+          uid: 'someone-else',
         ),
       ];
       final drainsBefore = h.queue.drainCalls;
@@ -311,7 +673,14 @@ void main() {
 
       expect(h.queue.drainCalls, drainsBefore + 1);
       expect(h.store.snapshot.single.url, 'https://example.com/from-extension');
+      expect(h.queue.entries.single.uid, 'someone-else');
       expect(find.text('Saved 1 shared link'), findsOneWidget);
+
+      // Resuming again does not save it twice.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await h.settle(tester);
+      expect(h.repo.upserts, 1);
     });
   });
 
@@ -322,14 +691,11 @@ void main() {
       h = Harness(initialState: Harness.signedIn);
       await h.pumpApp(tester);
 
-      await tester.tap(find.text('Add'));
-      await h.settle(tester);
-      await tester.enterText(find.byType(TextField), 'https://example.com/add');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await h.settle(tester);
+      await h.add(tester, 'https://example.com/add');
 
       expect(h.store.snapshot.single.url, 'https://example.com/add');
       expect(h.store.snapshot.single.savedFrom, SavedFrom.add);
+      expect(h.localStore.snapshot, isEmpty);
       expect(h.factoryCalls, ['test-uid']);
     });
 
@@ -345,6 +711,10 @@ void main() {
       await h.settle(tester);
 
       expect(find.text('Unsynced links'), findsOneWidget);
+      expect(
+        find.textContaining('Your synced links stay in your account'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Cancel'));
       await h.settle(tester);
 
@@ -352,7 +722,8 @@ void main() {
       expect(find.byType(BookmarkListScreen), findsOneWidget);
     });
 
-    testWidgets('sign-out with unsynced saves can be forced', (tester) async {
+    testWidgets('sign-out with unsynced saves can be forced and lands on the '
+        'guest list', (tester) async {
       h = Harness(initialState: Harness.signedIn);
       h.store.waitForPendingWritesFailure = const Offline();
       await h.pumpApp(tester);
@@ -365,7 +736,7 @@ void main() {
       await h.settle(tester);
 
       expect(h.auth.signOutCalls, 1);
-      expect(find.byType(SignInScreen), findsOneWidget);
+      expect(find.text(_emptyTitle), findsOneWidget);
     });
 
     testWidgets('sign-out with nothing pending needs no confirmation', (
@@ -381,7 +752,7 @@ void main() {
 
       expect(find.text('Unsynced links'), findsNothing);
       expect(h.auth.signOutCalls, 1);
-      expect(find.byType(SignInScreen), findsOneWidget);
+      expect(find.text(_emptyTitle), findsOneWidget);
     });
 
     testWidgets('fetchMetadata off (web) leaves saves pending and fetches '
@@ -415,21 +786,6 @@ void main() {
       expect(h.fetcher.calls, hasLength(1));
     });
 
-    testWidgets('a rebuild with the same uid keeps the session', (
-      tester,
-    ) async {
-      h = Harness(initialState: Harness.signedIn);
-      await h.pumpApp(tester);
-      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-
-      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
-      await h.settle(tester);
-
-      expect(tester.takeException(), isNull);
-      expect(h.factoryCalls, ['test-uid']);
-      expect(find.byType(BookmarkListScreen), findsOneWidget);
-    });
-
     testWidgets('enrichment follows the dependency flag', (tester) async {
       h = Harness(initialState: Harness.signedIn);
       await h.pumpApp(tester);
@@ -448,30 +804,13 @@ void main() {
   });
 
   group('sign-out cache clearing', () {
-    testWidgets('clears the local cache once, after sign-out', (tester) async {
-      h = Harness(initialState: Harness.signedIn);
-      await h.pumpApp(tester);
-      expect(h.clearCacheCalls, 0);
-
-      await tester.tap(find.byTooltip('More options'));
-      await h.settle(tester);
-      await tester.tap(find.text('Sign out'));
-      await h.settle(tester);
-
-      expect(h.auth.signOutCalls, 1);
-      expect(h.clearCacheCalls, 1);
-      expect(find.byType(SignInScreen), findsOneWidget);
-    });
-
     testWidgets('does not clear on sign-in or while restoring the session', (
       tester,
     ) async {
       h = Harness(initialState: const AuthUnknown());
       await h.pumpApp(tester);
-      h.auth.emit(const SignedOut());
-      await h.settle(tester);
-      h.auth.emit(Harness.signedIn);
-      await h.settle(tester);
+      await h.signOut(tester);
+      await h.signIn(tester);
 
       expect(h.clearCacheCalls, 0);
     });
@@ -483,10 +822,8 @@ void main() {
       h.clearCacheFails = true;
       await h.pumpApp(tester);
 
-      h.auth.emit(const SignedOut());
-      await h.settle(tester);
-      h.auth.emit(Harness.signedIn);
-      await h.settle(tester);
+      await h.signOut(tester);
+      await h.signIn(tester);
 
       expect(tester.takeException(), isNull);
       expect(h.clearCacheCalls, 1);

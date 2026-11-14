@@ -5,6 +5,8 @@ import 'package:bookmark_app/firebase_options.dart';
 import 'package:bookmarks_data/bookmarks_data.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:core/core.dart';
+import 'package:features_auth/features_auth.dart' show SignInSheet;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,11 +52,15 @@ typedef TestUser = ({String email, String password, String uid});
 /// One test's world: the real app composition over the emulators, with the
 /// test-only auth, share intake and fake internet.
 class Harness {
-  Harness._(this.rest, this.auth, this.queue);
+  Harness._(this.rest, this.auth, this.queue, this.local, this.prompts);
 
-  /// Clears the emulators and the local queue, signs out, and wires a fresh
-  /// dependency set. Call [initFirebaseForEmulators] first.
-  static Future<Harness> create() async {
+  /// Clears the emulators and every piece of device state the app keeps
+  /// (guest store, prompt counters, untagged and guest-tagged queue
+  /// entries), signs out, and wires a fresh dependency set. The soft sign-in
+  /// prompt starts fresh when [prompt] is true, otherwise it is turned off
+  /// ("don't ask again") so it cannot cover the list. Call
+  /// [initFirebaseForEmulators] first.
+  static Future<Harness> create({bool prompt = false}) async {
     final rest = EmulatorRest(
       host: _config.emulatorHost,
       projectId: AppFirebaseOptions.current.projectId,
@@ -65,17 +71,25 @@ class Harness {
     await FirebaseAuth.instance.signOut();
     await rest.clearAll();
     final queue = SharedPreferencesPendingQueue();
-    // Drop untagged leftovers from earlier tests (tagged ones belong to
-    // accounts that no longer exist).
-    for (final entry in await queue.entriesFor('nobody')) {
+    // Drop untagged and guest-tagged leftovers from earlier tests (entries
+    // tagged to a real uid belong to accounts that no longer exist).
+    for (final entry in await queue.entriesFor(guestUid)) {
       await queue.remove(entry);
     }
-    final harness = Harness._(
+    final local = LocalBookmarkRepository();
+    final existing = await local.fetchPage(limit: 1000);
+    for (final bookmark in existing.valueOrNull?.items ?? const <Bookmark>[]) {
+      await local.delete(bookmark.id);
+    }
+    final prompts = SharedPreferencesPromptStateStore();
+    await prompts.save(SignInPromptState(dismissedForever: !prompt));
+    return Harness._(
       rest,
       EmulatorAuthRepository(FirebaseAuth.instance),
       queue,
+      local,
+      prompts,
     );
-    return harness;
   }
 
   /// Emulator REST client.
@@ -87,6 +101,15 @@ class Harness {
   /// The real SharedPreferences-backed queue the app uses.
   final SharedPreferencesPendingQueue queue;
 
+  /// The real guest store the app uses (emptied by [create]).
+  final LocalBookmarkRepository local;
+
+  /// The real prompt-state store the app uses.
+  final SharedPreferencesPromptStateStore prompts;
+
+  /// Every uid the Firestore repository factory was called for.
+  final List<String> factoryCalls = [];
+
   /// Share sheet driven by the test.
   final FakeShareIntake shares = FakeShareIntake();
 
@@ -96,15 +119,20 @@ class Harness {
   var _userCount = 0;
 
   /// Mirrors `bootstrap()` with three test seams: [auth], [shares] and the
-  /// fake HTTP client under the real `HttpMetadataFetcher`.
+  /// fake HTTP client under the real `HttpMetadataFetcher`. The Firestore
+  /// factory is the real one, recorded in [factoryCalls].
   late final AppDependencies deps = AppDependencies.forPlatform(
     isWeb: false,
     authRepository: auth,
     pendingQueue: queue,
     nativeMetadataFetcher: () => HttpMetadataFetcher(web.client),
-    bookmarkRepositoryFactory: (uid) =>
-        FirestoreBookmarkRepository(FirebaseFirestore.instance, uid),
+    bookmarkRepositoryFactory: (uid) {
+      factoryCalls.add(uid);
+      return FirestoreBookmarkRepository(FirebaseFirestore.instance, uid);
+    },
     shareIntake: () => shares,
+    localBookmarkRepository: local,
+    promptStateStore: prompts,
     clearLocalCache: () =>
         FirestoreBootstrap.clearLocalCache(FirebaseFirestore.instance),
   );
@@ -125,14 +153,41 @@ class Harness {
     await tester.pump();
   }
 
-  /// Taps "Continue with Google", which signs in as [user] through the
-  /// emulator, and waits for the bookmark list.
+  /// Signs in as [user] from the overflow menu ("Sync across devices").
   Future<void> signInViaUi(WidgetTester tester, TestUser user) async {
+    await tapWhenReady(tester, find.byTooltip('More options'));
+    await tapWhenReady(tester, find.text('Sync across devices'));
+    await signInFromSheet(tester, user);
+  }
+
+  /// Taps "Continue with Google" on the open sign-in sheet, which signs in
+  /// as [user] through the emulator, and waits for the account's list.
+  Future<void> signInFromSheet(WidgetTester tester, TestUser user) async {
     auth.nextSignIn = (email: user.email, password: user.password);
-    await tapWhenReady(tester, find.text('Continue with Google'));
-    // Hit-testable: the route transition into the list has finished.
-    await waitFor(tester, find.text('Add').hitTestable());
+    await tapWhenReady(
+      tester,
+      find.descendant(
+        of: find.byType(SignInSheet),
+        matching: find.text('Continue with Google'),
+      ),
+    );
+    await pumpUntil(
+      tester,
+      () => switch (auth.currentState) {
+        SignedIn(user: final u) => u.uid == user.uid,
+        _ => false,
+      },
+      reason: 'never signed in as ${user.email}',
+    );
     auth.nextSignIn = null;
+    await waitForAbsent(tester, find.byType(SignInSheet));
+    // The account scope is up once it built the Firestore repository.
+    await pumpUntil(
+      tester,
+      () => factoryCalls.isNotEmpty && factoryCalls.last == user.uid,
+      reason: 'the account scope for ${user.email} never started',
+    );
+    await waitFor(tester, find.text('Add').hitTestable());
   }
 
   /// Opens the overflow menu, taps "Sign out".
@@ -140,6 +195,21 @@ class Harness {
     await tapWhenReady(tester, find.byTooltip('More options'));
     await tapWhenReady(tester, find.text('Sign out'));
   }
+
+  /// Waits until the app is back in guest mode with a usable list.
+  Future<void> waitForGuest(WidgetTester tester) async {
+    await pumpUntil(
+      tester,
+      () => auth.currentState is SignedOut,
+      reason: 'never signed out',
+    );
+    await pumpFor(tester, const Duration(milliseconds: 300));
+    await waitFor(tester, find.text('Add').hitTestable());
+  }
+
+  /// Everything in the guest store, newest first.
+  Future<List<Bookmark>> localBookmarks() async =>
+      (await local.fetchPage(limit: 1000)).valueOrNull?.items ?? const [];
 
   /// Saves [url] through the Add sheet. Does not wait for the sheet to close.
   Future<void> addViaUi(WidgetTester tester, String url) async {

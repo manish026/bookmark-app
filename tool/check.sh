@@ -11,8 +11,16 @@ step "flutter pub get"
 flutter pub get || fail "flutter pub get"
 
 step "dart format (check only)"
-dart format --output=none --set-exit-if-changed packages app \
-  || fail "dart format: files need formatting (run: dart format packages app)"
+# Only hand-written source dirs: never generated output such as build/ or
+# platform folders (they contain third-party code).
+format_dirs=()
+for pkg in app packages/*; do
+  for d in lib test integration_test; do
+    [ -d "$pkg/$d" ] && format_dirs+=("$pkg/$d")
+  done
+done
+dart format --output=none --set-exit-if-changed "${format_dirs[@]}" \
+  || fail "dart format: files need formatting (run: dart format on the listed files)"
 
 step "flutter analyze (fatal on infos)"
 flutter analyze --fatal-infos --fatal-warnings || fail "flutter analyze"

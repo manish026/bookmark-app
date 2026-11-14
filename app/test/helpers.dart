@@ -8,6 +8,7 @@ import 'package:bookmarks_domain/testing.dart';
 import 'package:core/core.dart';
 import 'package:core/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// [ShareIntake] driven by the test.
 class FakeShareIntake implements ShareIntake {
@@ -75,19 +76,70 @@ class CountingRepository implements BookmarkRepository {
       _inner.watchBookmarks(limit: limit);
 }
 
+/// [BookmarkRepository] whose [waitForPendingWrites] can be held open with
+/// [gate], to observe what happens while a write confirmation is pending.
+class GatedRepository extends CountingRepository {
+  GatedRepository(super.inner);
+
+  /// When set, [waitForPendingWrites] waits for it before answering.
+  Completer<void>? gate;
+
+  @override
+  Future<Result<void>> waitForPendingWrites({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    await gate?.future;
+    return super.waitForPendingWrites(timeout: timeout);
+  }
+}
+
+/// [MetadataFetcher] over [inner] that can be held open with [gate].
+class GatedFetcher implements MetadataFetcher {
+  GatedFetcher(this.inner);
+
+  final FakeMetadataFetcher inner;
+
+  /// When set, every fetch waits for it.
+  Completer<void>? gate;
+
+  @override
+  Future<Result<Metadata>> fetch(Uri url) async {
+    await gate?.future;
+    return inner.fetch(url);
+  }
+}
+
 /// Fakes for the whole app. The repository factory throws if it is ever
 /// called while the given uid is not signed in.
+///
+/// The sign-in prompt is off (dismissed forever) unless [prompt] is true, so
+/// the modal prompt only appears in tests about it.
 class Harness {
-  Harness({AuthState initialState = const SignedOut(), String? initialShare})
-    : auth = FakeAuthRepository(initialState: initialState),
-      intake = FakeShareIntake(initial: initialShare);
+  Harness({
+    AuthState initialState = const SignedOut(),
+    String? initialShare,
+    bool prompt = false,
+  }) : auth = FakeAuthRepository(initialState: initialState),
+       intake = FakeShareIntake(initial: initialShare),
+       promptStore = InMemoryPromptStateStore(
+         SignInPromptState(dismissedForever: !prompt),
+       );
 
   final FakeAuthRepository auth;
   final FakeShareIntake intake;
+  final InMemoryPromptStateStore promptStore;
   final queue = InMemoryPendingQueue();
+
+  /// The signed-in account's data (shared by every uid in these tests).
   final store = InMemoryBookmarkRepository();
-  late final repo = CountingRepository(store);
+  late final repo = GatedRepository(store);
+
+  /// The guest store on this device.
+  final localStore = InMemoryBookmarkRepository();
+  late final local = CountingRepository(localStore);
+
   final fetcher = FakeMetadataFetcher();
+  late final gatedFetcher = GatedFetcher(fetcher);
 
   /// Every uid the repository factory was called for.
   final factoryCalls = <String>[];
@@ -107,7 +159,9 @@ class Harness {
   }) => AppDependencies(
     authRepository: auth,
     pendingQueue: queue,
-    metadataFetcher: fetcher,
+    metadataFetcher: gatedFetcher,
+    localBookmarkRepository: local,
+    promptStateStore: promptStore,
     bookmarkRepositoryFactory: (uid) {
       final state = auth.currentState;
       if (state is! SignedIn || state.user.uid != uid) {
@@ -147,6 +201,27 @@ class Harness {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     }
+  }
+
+  /// Signs [user] in through the fake auth and waits for the new scope.
+  Future<void> signIn(WidgetTester tester, [AuthUser user = user]) async {
+    auth.emit(SignedIn(user));
+    await settle(tester);
+  }
+
+  /// Signs out through the fake auth and waits for the guest scope.
+  Future<void> signOut(WidgetTester tester) async {
+    auth.emit(const SignedOut());
+    await settle(tester);
+  }
+
+  /// Saves [url] through the Add sheet.
+  Future<void> add(WidgetTester tester, String url) async {
+    await tester.tap(find.text('Add'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), url);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
   }
 
   Future<void> share(WidgetTester tester, String url) async {

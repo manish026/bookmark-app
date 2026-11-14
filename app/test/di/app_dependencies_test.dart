@@ -17,11 +17,15 @@ void main() {
   late FakeMetadataFetcher nativeFetcher;
   late InMemoryBookmarkRepository repo;
   late List<String> builtFor;
+  late InMemoryBookmarkRepository local;
+  late InMemoryPromptStateStore promptStore;
 
   setUp(() {
     nativeFetcher = FakeMetadataFetcher();
     repo = InMemoryBookmarkRepository();
     builtFor = [];
+    local = InMemoryBookmarkRepository();
+    promptStore = InMemoryPromptStateStore();
   });
 
   AppDependencies build({required bool isWeb}) => AppDependencies.forPlatform(
@@ -34,7 +38,19 @@ void main() {
       return repo;
     },
     shareIntake: _NoShares.new,
+    localBookmarkRepository: local,
+    promptStateStore: promptStore,
   );
+
+  for (final isWeb in [false, true]) {
+    test('hands the guest store and prompt store through (web: $isWeb)', () {
+      final deps = build(isWeb: isWeb);
+
+      expect(deps.localBookmarkRepository, same(local));
+      expect(deps.promptStateStore, same(promptStore));
+      expect(builtFor, isEmpty);
+    });
+  }
 
   group('native', () {
     test('uses the native fetcher, share intake and enrichment', () {
