@@ -13,3 +13,7 @@ firebase/.firebase/
 GoogleService-Info.plist
 google-services.json
 **/firebase_options_local.dart
+
+# dart-define files carrying Firebase/Google client ids
+*.env.json
+firebase.env.json

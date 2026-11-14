@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Needed in RELEASE builds too: Firebase sync, metadata fetching and
+         thumbnails all use the network. (Debug/profile also declare it.) -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Bookmarks"
         android:name="${applicationName}"
