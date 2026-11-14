@@ -182,6 +182,7 @@ List<Override> _commonOverrides(AppDependencies deps) => [
 /// account, nothing that touches Firebase.
 List<Override> guestOverrides(AppDependencies deps) => [
   isSignedInProvider.overrideWithValue(false),
+  accountLabelProvider.overrideWithValue(null),
   currentUidProvider.overrideWithValue(guestUid),
   bookmarkRepositoryProvider.overrideWithValue(deps.localBookmarkRepository),
   // Not offered to guests; harmless if read (nothing to flush).
@@ -199,13 +200,16 @@ List<Override> guestOverrides(AppDependencies deps) => [
 /// The cache is cleared (through [session], which holds every scope back
 /// meanwhile) only after a sign-out the user confirmed, whose unsent writes
 /// were safely copied into the queue, and while no other account has unsent
-/// writes in the cache.
+/// writes in the cache. [accountLabel] (email or display name) is shown in
+/// the avatar menu.
 List<Override> accountOverrides(
   AppDependencies deps,
   String uid, {
   required SessionState session,
+  String? accountLabel,
 }) => [
   isSignedInProvider.overrideWithValue(true),
+  accountLabelProvider.overrideWithValue(accountLabel),
   currentUidProvider.overrideWithValue(uid),
   bookmarkRepositoryProvider.overrideWith(
     (ref) => deps.bookmarkRepositoryFactory(uid),
@@ -297,6 +301,10 @@ class _SessionHostState extends ConsumerState<SessionHost> {
       SignedOut() => guestUid,
       SignedIn(:final user) => user.uid,
     };
+    final label = switch (session.auth) {
+      SignedIn(:final user) => user.email ?? user.displayName,
+      _ => null,
+    };
     if (id == null || session.clearingCache) {
       _built = null;
       return const SplashScreen();
@@ -313,7 +321,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
       key: ValueKey('session-$key'),
       overrides: id == guestUid
           ? guestOverrides(deps)
-          : accountOverrides(deps, id, session: session),
+          : accountOverrides(deps, id, session: session, accountLabel: label),
       child: _SessionBinder(
         sessionId: id,
         child: EnrichmentRunner(

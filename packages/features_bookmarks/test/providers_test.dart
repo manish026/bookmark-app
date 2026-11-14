@@ -16,6 +16,7 @@ void main() {
       'queue': () => container.read(pendingQueueProvider),
       'signOut': () => container.read(signOutSafelyProvider),
       'uid': () => container.read(currentUidProvider),
+      'accountLabel': () => container.read(accountLabelProvider),
     };
     reads.forEach((name, read) {
       expect(

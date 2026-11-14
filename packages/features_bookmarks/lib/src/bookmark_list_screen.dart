@@ -2,16 +2,69 @@ import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
 import 'package:features_bookmarks/src/add_bookmark_sheet.dart';
 import 'package:features_bookmarks/src/bookmark_card.dart';
+import 'package:features_bookmarks/src/browse_providers.dart';
 import 'package:features_bookmarks/src/clipboard_reader.dart';
 import 'package:features_bookmarks/src/failure_message.dart';
+import 'package:features_bookmarks/src/library_header.dart';
+import 'package:features_bookmarks/src/library_sections.dart';
+import 'package:features_bookmarks/src/link_actions.dart';
 import 'package:features_bookmarks/src/providers.dart';
 import 'package:features_bookmarks/src/sign_in_prompt_host.dart';
+import 'package:features_bookmarks/src/tag_editor_sheet.dart';
+import 'package:features_bookmarks/src/theme/bookmark_palette.dart';
+import 'package:features_bookmarks/src/theme/bookmark_text.dart';
 import 'package:features_bookmarks/src/url_opener.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _maxContentWidth = 720.0;
 
+/// From this width the navigation moves into a rail on the left.
+const railBreakpoint = 840.0;
+
+typedef _Destination = ({
+  LibrarySection section,
+  String label,
+  IconData icon,
+  IconData selectedIcon,
+});
+
+const List<_Destination> _destinations = [
+  (
+    section: LibrarySection.library,
+    label: 'Library',
+    icon: Icons.collections_bookmark_outlined,
+    selectedIcon: Icons.collections_bookmark,
+  ),
+  (
+    section: LibrarySection.unread,
+    label: 'Unread',
+    icon: Icons.mark_as_unread_outlined,
+    selectedIcon: Icons.mark_as_unread,
+  ),
+  (
+    section: LibrarySection.favorites,
+    label: 'Favorites',
+    icon: Icons.star_border,
+    selectedIcon: Icons.star,
+  ),
+  (
+    section: LibrarySection.archive,
+    label: 'Archive',
+    icon: Icons.archive_outlined,
+    selectedIcon: Icons.archive,
+  ),
+  (
+    section: LibrarySection.tags,
+    label: 'Tags',
+    icon: Icons.label_outline,
+    selectedIcon: Icons.label,
+  ),
+];
+
+/// The app's home: header, section row, source chips, the cards of the
+/// selected section (or the tag browser), the Add button and the bottom
+/// navigation (a rail on wide screens).
 class BookmarkListScreen extends ConsumerStatefulWidget {
   const BookmarkListScreen({super.key});
 
@@ -28,17 +81,32 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
   /// Dismissible instead of the one already marked dismissed.
   final _revived = <String, int>{};
 
-  void _snack(String message, {SnackBarAction? action}) {
+  void _snack(Widget content, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), action: action));
+      ..showSnackBar(SnackBar(content: content, action: action));
+  }
+
+  void _message(String text) => _snack(Text(text));
+
+  void _reportFailure(Result<void> result) {
+    final failure = result.failureOrNull;
+    if (failure != null && mounted) _message(failureMessage(failure));
   }
 
   Future<void> _open(Bookmark b) async {
     final opened = await ref
         .read(urlOpenerProvider)
         .open(Uri.parse(b.normalizedUrl));
-    if (!opened && mounted) _snack("Couldn't open that link");
+    if (!mounted) return;
+    if (!opened) {
+      _message("Couldn't open that link");
+      return;
+    }
+    // Opening a link reads it; a failure here is not worth a message.
+    if (b.status == BookmarkStatus.unread) {
+      await ref.read(setBookmarkStatusProvider)(b.id, BookmarkStatus.read);
+    }
   }
 
   Future<void> _delete(Bookmark b) async {
@@ -51,11 +119,33 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
         _hidden.remove(b.id);
         _revived[b.id] = (_revived[b.id] ?? 0) + 1;
       });
-      _snack(failureMessage(failure));
+      _message(failureMessage(failure));
       return;
     }
+    final palette = BookmarkPalette.of(context);
+    final title = b.title?.trim().isNotEmpty ?? false
+        ? b.title!
+        : Uri.tryParse(b.normalizedUrl)?.host ?? b.url;
     _snack(
-      'Removed',
+      Row(
+        children: [
+          Icon(Icons.delete_sweep, size: 20, color: palette.snackbarAccent),
+          const SizedBox(width: 10),
+          const Text('Removed'),
+          Flexible(
+            child: Text(
+              ' · $title',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: serifStyle(
+                14,
+                italic: true,
+                color: palette.snackbarForeground.withValues(alpha: 0.8),
+              ),
+            ),
+          ),
+        ],
+      ),
       action: SnackBarAction(label: 'Undo', onPressed: () => _undo(b)),
     );
   }
@@ -65,10 +155,61 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
     if (!mounted) return;
     final failure = result.failureOrNull;
     if (failure != null) {
-      _snack(failureMessage(failure));
+      _message(failureMessage(failure));
       return;
     }
     setState(() => _hidden.remove(b.id));
+  }
+
+  Future<void> _onCardAction(Bookmark b, CardAction action) async {
+    switch (action) {
+      case CardAction.open:
+        await _open(b);
+      case CardAction.editTags:
+        await TagEditorSheet.show(context, b);
+      case CardAction.copyLink:
+        await ref.read(clipboardWriterProvider).writeText(b.normalizedUrl);
+        if (mounted) _message('Link copied');
+      case CardAction.toggleFavorite:
+        _reportFailure(
+          await ref.read(setFavoriteProvider)(b.id, !b.isFavorite),
+        );
+      case CardAction.toggleArchive:
+        _reportFailure(
+          await ref.read(setBookmarkStatusProvider)(
+            b.id,
+            b.status == BookmarkStatus.archived
+                ? BookmarkStatus.unread
+                : BookmarkStatus.archived,
+          ),
+        );
+      case CardAction.share:
+        final box = context.findRenderObject() as RenderBox?;
+        await ref
+            .read(linkSharerProvider)
+            .share(
+              Uri.parse(b.normalizedUrl),
+              subject: b.title,
+              origin: box == null
+                  ? null
+                  : box.localToGlobal(Offset.zero) & box.size,
+            );
+      case CardAction.delete:
+        await _delete(b);
+    }
+  }
+
+  Future<void> _onMenu(HeaderMenuAction action) async {
+    switch (action) {
+      case HeaderMenuAction.signIn:
+        await ref.read(requestSignInProvider)(context);
+      case HeaderMenuAction.signOut:
+        await _signOut();
+      case HeaderMenuAction.newestFirst:
+        ref.read(sortOrderProvider.notifier).set(SortOrder.newestFirst);
+      case HeaderMenuAction.oldestFirst:
+        ref.read(sortOrderProvider.notifier).set(SortOrder.oldestFirst);
+    }
   }
 
   Future<void> _signOut({bool force = false}) async {
@@ -79,7 +220,7 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
     if (!mounted) return;
     switch (result) {
       case Err<SignOutOutcome>(:final failure):
-        _snack(failureMessage(failure));
+        _message(failureMessage(failure));
       case Ok<SignOutOutcome>(value: NeedsConfirmation(:final unsyncedCount)):
         final confirmed = await showDialog<bool>(
           context: context,
@@ -91,97 +232,312 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
     }
   }
 
+  void _select(LibrarySection section) {
+    ref.read(selectedViewProvider.notifier).select(section);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(bookmarksProvider);
-    final limit = ref.watch(bookmarkLimitProvider);
-    final signedIn = ref.watch(isSignedInProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Bookmarks'),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'More options',
-            onSelected: (value) => value == 'sign-in'
-                ? ref.read(requestSignInProvider)(context)
-                : _signOut(),
-            itemBuilder: (_) => [
-              if (signedIn)
-                const PopupMenuItem(
-                  value: 'sign-out',
-                  height: 48,
-                  child: Text('Sign out'),
-                )
-              else
-                const PopupMenuItem(
-                  value: 'sign-in',
-                  height: 48,
-                  child: Text('Sync across devices'),
+    final section = ref.watch(selectedViewProvider);
+    final searching = ref.watch(searchActiveProvider);
+    final wide = MediaQuery.sizeOf(context).width >= railBreakpoint;
+    final index = _destinations.indexWhere((d) => d.section == section);
+    final content = Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        key: const ValueKey('content-column'),
+        constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+        child: SignInPromptHost(child: _content(section)),
+      ),
+    );
+    return PopScope(
+      canPop: !searching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && searching) closeSearch(ref.read);
+      },
+      child: Scaffold(
+        appBar: LibraryHeader(onMenu: _onMenu),
+        floatingActionButton: const _AddButton(),
+        bottomNavigationBar: wide
+            ? null
+            : _BottomNav(selectedIndex: index, onSelected: _select),
+        body: wide
+            ? Row(
+                children: [
+                  _Rail(selectedIndex: index, onSelected: _select),
+                  VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: BookmarkPalette.of(context).cardBorder,
+                  ),
+                  Expanded(child: content),
+                ],
+              )
+            : content,
+      ),
+    );
+  }
+
+  Widget _content(LibrarySection section) {
+    if (section == LibrarySection.tags) {
+      return const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeaderRow(),
+          Expanded(child: TagBrowser()),
+        ],
+      );
+    }
+    final raw = ref.watch(bookmarksProvider);
+    final visible = ref.watch(visibleBookmarksProvider);
+    if (visible.hasValue) {
+      final limit = ref.watch(bookmarkLimitProvider);
+      return _list(
+        raw.requireValue.where((b) => !_hidden.contains(b.id)).toList(),
+        visible.requireValue.where((b) => !_hidden.contains(b.id)).toList(),
+        full: raw.requireValue.length >= limit,
+      );
+    }
+    if (visible.hasError) {
+      return _ErrorView(onRetry: () => ref.invalidate(bookmarksProvider));
+    }
+    return const Center(child: CircularProgressIndicator());
+  }
+
+  Widget _list(List<Bookmark> all, List<Bookmark> items, {required bool full}) {
+    final section = ref.watch(selectedViewProvider);
+    final filtered = ref.watch(hasActiveFiltersProvider);
+    final tag = ref.watch(tagFilterProvider);
+    if (section == LibrarySection.library &&
+        all.isEmpty &&
+        !full &&
+        !filtered) {
+      return const _FirstRunGuide();
+    }
+    final now = DateTime.now();
+    return CustomScrollView(
+      slivers: [
+        const SliverToBoxAdapter(child: SectionHeaderRow()),
+        const SliverToBoxAdapter(child: SourceFilterChips()),
+        if (tag != null && tag.trim().isNotEmpty)
+          SliverToBoxAdapter(child: TagFilterRow(tag: tag)),
+        const SliverToBoxAdapter(child: SizedBox(height: 6)),
+        if (items.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 96),
+              child: _emptyFor(section, filtered: filtered),
+            ),
+          )
+        else
+          SliverList.builder(
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final b = items[index];
+              return Dismissible(
+                key: ValueKey('${b.id}#${_revived[b.id] ?? 0}'),
+                direction: DismissDirection.endToStart,
+                onDismissed: (_) => _delete(b),
+                background: const _DeleteBackground(),
+                child: BookmarkCard(
+                  bookmark: b,
+                  now: now,
+                  accentSubtitle: index == 0,
+                  onTap: () => _open(b),
+                  onAction: (action) => _onCardAction(b, action),
                 ),
-            ],
+              );
+            },
+          ),
+        if (full)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Center(
+                child: TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: ref.read(bookmarkLimitProvider.notifier).loadMore,
+                  child: const Text('Load more'),
+                ),
+              ),
+            ),
+          ),
+        const SliverToBoxAdapter(child: SizedBox(height: 96)),
+      ],
+    );
+  }
+
+  Widget _emptyFor(LibrarySection section, {required bool filtered}) {
+    if (filtered) {
+      return EmptyMessage(
+        icon: Icons.search_off,
+        title: 'No links match',
+        message: 'Try another search or filter.',
+        action: OutlinedButton(
+          onPressed: () => clearFilters(ref.read),
+          child: const Text('Clear filters'),
+        ),
+      );
+    }
+    return switch (section) {
+      LibrarySection.unread => const EmptyMessage(
+        icon: Icons.done_all,
+        title: "You're all caught up",
+        message: 'Links you have not opened yet show up here.',
+      ),
+      LibrarySection.favorites => const EmptyMessage(
+        icon: Icons.star_border,
+        title: 'No favorites yet',
+        message: 'Tap the star on a link to keep it here',
+      ),
+      LibrarySection.archive => const EmptyMessage(
+        icon: Icons.archive_outlined,
+        title: 'Nothing archived yet',
+        message: 'Archived links live here',
+      ),
+      LibrarySection.library || LibrarySection.tags => const EmptyMessage(
+        icon: Icons.inbox_outlined,
+        title: 'Your inbox is empty',
+        message: 'Everything you saved is in the archive.',
+      ),
+    };
+  }
+}
+
+class _AddButton extends StatelessWidget {
+  const _AddButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.primary.withValues(alpha: 0.3),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      child: FloatingActionButton.extended(
+        elevation: 0,
+        focusElevation: 0,
+        hoverElevation: 0,
+        highlightElevation: 0,
         onPressed: () => AddBookmarkSheet.show(context),
         icon: const Icon(Icons.add),
-        label: const Text('Add'),
-      ),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          key: const ValueKey('content-column'),
-          constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-          child: SignInPromptHost(
-            child: async.hasValue
-                ? _buildList(
-                    async.requireValue
-                        .where((b) => !_hidden.contains(b.id))
-                        .toList(),
-                    limit: limit,
-                    full: async.requireValue.length >= limit,
-                  )
-                : async.hasError
-                ? _ErrorView(onRetry: () => ref.invalidate(bookmarksProvider))
-                : const Center(child: CircularProgressIndicator()),
+        label: Text(
+          'Add',
+          style: serifStyle(
+            17,
+            weight: FontWeight.w600,
+            color: scheme.onPrimary,
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildList(
-    List<Bookmark> items, {
-    required int limit,
-    required bool full,
-  }) {
-    if (items.isEmpty && !full) return const _EmptyView();
-    final now = DateTime.now();
-    return ListView.builder(
-      padding: const EdgeInsets.only(top: 8, bottom: 96),
-      itemCount: items.length + (full ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (index == items.length) {
-          return Padding(
-            padding: const EdgeInsets.all(8),
-            child: Center(
-              child: TextButton(
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: ref.read(bookmarkLimitProvider.notifier).loadMore,
-                child: const Text('Load more'),
-              ),
+class _BottomNav extends StatelessWidget {
+  const _BottomNav({required this.selectedIndex, required this.onSelected});
+
+  final int selectedIndex;
+  final ValueChanged<LibrarySection> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final palette = BookmarkPalette.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: palette.cardBorder)),
+      ),
+      child: NavigationBarTheme(
+        data: theme.navigationBarTheme.copyWith(
+          backgroundColor: scheme.surface.withValues(alpha: 0.95),
+          indicatorColor: Colors.transparent,
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (s) => serifStyle(
+              11,
+              weight: s.contains(WidgetState.selected)
+                  ? FontWeight.w700
+                  : FontWeight.w500,
+              color: s.contains(WidgetState.selected)
+                  ? scheme.primary
+                  : palette.subtleText,
             ),
-          );
-        }
-        final b = items[index];
-        return Dismissible(
-          key: ValueKey('${b.id}#${_revived[b.id] ?? 0}'),
-          direction: DismissDirection.endToStart,
-          onDismissed: (_) => _delete(b),
-          background: const _DeleteBackground(),
-          child: BookmarkCard(bookmark: b, now: now, onTap: () => _open(b)),
-        );
-      },
+          ),
+          iconTheme: WidgetStateProperty.resolveWith(
+            (s) => IconThemeData(
+              size: 24,
+              color: s.contains(WidgetState.selected)
+                  ? scheme.primary
+                  : palette.subtleText,
+            ),
+          ),
+        ),
+        child: NavigationBar(
+          height: 64,
+          elevation: 0,
+          selectedIndex: selectedIndex,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          onDestinationSelected: (i) => onSelected(_destinations[i].section),
+          destinations: [
+            for (final d in _destinations)
+              NavigationDestination(
+                icon: Icon(d.icon),
+                selectedIcon: Icon(d.selectedIcon),
+                label: d.label,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Rail extends StatelessWidget {
+  const _Rail({required this.selectedIndex, required this.onSelected});
+
+  final int selectedIndex;
+  final ValueChanged<LibrarySection> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final palette = BookmarkPalette.of(context);
+    return NavigationRail(
+      selectedIndex: selectedIndex,
+      onDestinationSelected: (i) => onSelected(_destinations[i].section),
+      labelType: NavigationRailLabelType.all,
+      backgroundColor: scheme.surface,
+      indicatorColor: palette.mutedFill,
+      groupAlignment: -0.9,
+      selectedIconTheme: IconThemeData(color: scheme.primary),
+      unselectedIconTheme: IconThemeData(color: palette.subtleText),
+      selectedLabelTextStyle: serifStyle(
+        12,
+        weight: FontWeight.w700,
+        color: scheme.primary,
+      ),
+      unselectedLabelTextStyle: serifStyle(
+        12,
+        weight: FontWeight.w500,
+        color: palette.subtleText,
+      ),
+      destinations: [
+        for (final d in _destinations)
+          NavigationRailDestination(
+            icon: Icon(d.icon),
+            selectedIcon: Icon(d.selectedIcon),
+            label: Text(d.label),
+          ),
+      ],
     );
   }
 }
@@ -191,22 +547,38 @@ class _DeleteBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final palette = BookmarkPalette.of(context);
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       padding: const EdgeInsets.only(right: 24),
-      alignment: Alignment.centerRight,
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
+        color: palette.deleteTrack,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Icon(Icons.delete_outline, color: scheme.onErrorContainer),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(
+            'Delete',
+            style: serifStyle(
+              16,
+              italic: true,
+              weight: FontWeight.w600,
+              color: palette.deleteTrackForeground,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Icon(Icons.delete, color: palette.deleteTrackForeground),
+        ],
+      ),
     );
   }
 }
 
-class _EmptyView extends ConsumerWidget {
-  const _EmptyView();
+/// The library before anything was saved: how to save from other apps,
+/// and a button that pastes a link from the clipboard.
+class _FirstRunGuide extends ConsumerWidget {
+  const _FirstRunGuide();
 
   Future<void> _paste(BuildContext context, WidgetRef ref) async {
     final text = httpUrlOrNull(
@@ -218,43 +590,78 @@ class _EmptyView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final palette = BookmarkPalette.of(context);
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.fromLTRB(24, 32, 24, 96),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.bookmark_border,
-              size: 64,
-              color: theme.colorScheme.primary,
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                shape: BoxShape.circle,
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+              child: Icon(
+                Icons.bookmark_add_outlined,
+                size: 38,
+                color: scheme.onPrimaryContainer,
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             Semantics(
               header: true,
               child: Text(
                 'Save links from anywhere',
                 textAlign: TextAlign.center,
-                style: theme.textTheme.headlineSmall,
+                style: serifStyle(
+                  26,
+                  height: 32,
+                  weight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
               ),
             ),
-            const SizedBox(height: 24),
-            const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _Step(1, Icons.apps, 'Open any app')),
-                Expanded(child: _Step(2, Icons.ios_share, 'Tap Share')),
-                Expanded(
-                  child: _Step(
-                    3,
-                    Icons.bookmark_add_outlined,
-                    'Pick Bookmarks',
-                  ),
-                ),
-              ],
+            const SizedBox(height: 8),
+            Text(
+              'Share a link to Bookmarks from any app and it lands here, '
+              'ready when you are.',
+              textAlign: TextAlign.center,
+              style: serifStyle(
+                15,
+                height: 21,
+                italic: true,
+                color: scheme.onSurfaceVariant,
+              ),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 28),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: palette.cardBorder),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _Step(1, Icons.apps, 'Open any app')),
+                  Expanded(child: _Step(2, Icons.ios_share, 'Tap Share')),
+                  Expanded(
+                    child: _Step(
+                      3,
+                      Icons.bookmark_add_outlined,
+                      'Pick Bookmarks',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
             FilledButton.icon(
               style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: () => _paste(context, ref),
@@ -277,28 +684,37 @@ class _Step extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final palette = BookmarkPalette.of(context);
     return Semantics(
       label: 'Step $number: $label',
       excludeSemantics: true,
       child: Column(
         children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: theme.colorScheme.primaryContainer,
-            child: Icon(icon, color: theme.colorScheme.onPrimaryContainer),
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: palette.mutedFill,
+              shape: BoxShape.circle,
+              border: Border.all(color: palette.cardBorder),
+            ),
+            child: Icon(icon, color: scheme.primary),
           ),
           const SizedBox(height: 8),
           Text(
             '$number',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: theme.colorScheme.primary,
+            style: serifStyle(
+              13,
+              italic: true,
+              weight: FontWeight.w600,
+              color: scheme.primary,
             ),
           ),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
+            style: sansStyle(13, height: 18, color: scheme.onSurface),
           ),
         ],
       ),
@@ -312,31 +728,15 @@ class _ErrorView extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.error_outline, size: 48, color: theme.colorScheme.error),
-            const SizedBox(height: 16),
-            Text(
-              "Couldn't load your bookmarks",
-              style: theme.textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: onRetry,
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => EmptyMessage(
+    icon: Icons.error_outline,
+    title: "Couldn't load your bookmarks",
+    action: FilledButton(
+      style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+      onPressed: onRetry,
+      child: const Text('Retry'),
+    ),
+  );
 }
 
 const _syncedNote =

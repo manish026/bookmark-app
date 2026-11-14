@@ -79,7 +79,7 @@ void main() {
       testWidgets('refuses $url and shows the placeholder', (tester) async {
         await show(tester, url);
         expect(loaded, isEmpty);
-        expect(find.byIcon(Icons.public), findsOneWidget);
+        expect(find.byIcon(Icons.language), findsOneWidget);
       });
     }
 
@@ -88,7 +88,7 @@ void main() {
       expect(loaded, isEmpty);
       await show(tester, '');
       expect(loaded, isEmpty);
-      expect(find.byIcon(Icons.public), findsOneWidget);
+      expect(find.byIcon(Icons.language), findsOneWidget);
     });
   });
 }

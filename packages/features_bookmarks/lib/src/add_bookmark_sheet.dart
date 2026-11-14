@@ -1,5 +1,6 @@
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:features_bookmarks/src/add_bookmark_controller.dart';
+import 'package:features_bookmarks/src/theme/bookmark_text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,18 +53,35 @@ class _AddBookmarkSheetState extends ConsumerState<AddBookmarkSheet> {
     final state = ref.watch(addBookmarkControllerProvider);
     final saving = state is AddSaving;
     final error = state is AddError ? state.message : null;
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
+        20,
+        0,
+        20,
         16 + MediaQuery.viewInsetsOf(context).bottom,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Add link', style: Theme.of(context).textTheme.titleLarge),
+          Semantics(
+            header: true,
+            child: Text(
+              'Add a link',
+              style: serifStyle(
+                22,
+                height: 28,
+                weight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Paste or type the address of a page to keep.',
+            style: serifStyle(14, italic: true, color: scheme.onSurfaceVariant),
+          ),
           const SizedBox(height: 16),
           TextField(
             controller: _controller,
@@ -76,25 +94,36 @@ class _AddBookmarkSheetState extends ConsumerState<AddBookmarkSheet> {
               labelText: 'Link',
               hintText: 'https://example.com',
               errorText: error,
-              border: const OutlineInputBorder(),
-              suffixIcon: IconButton(
-                tooltip: 'Paste',
-                icon: const Icon(Icons.content_paste),
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: saving ? null : _paste,
-              ),
+              prefixIcon: const Icon(Icons.link),
             ),
           ),
           const SizedBox(height: 16),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: saving ? null : _submit,
-            child: saving
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Save'),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: saving ? null : _paste,
+                icon: const Icon(Icons.content_paste, size: 18),
+                label: const Text('Paste'),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: saving ? null : _submit,
+                  child: saving
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Save'),
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -143,6 +143,8 @@ void main() {
         400,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Load more'));
+      await tester.pump();
       await tester.tap(find.text('Load more'));
       await tester.pump();
       await tester.pump();
@@ -166,7 +168,9 @@ void main() {
       await h.pump(tester, screen);
       final card = tester.getRect(find.byType(BookmarkCard));
       expect(card.width, lessThanOrEqualTo(720));
-      expect(card.center.dx, closeTo(800, 1));
+      // Centred in the area right of the navigation rail.
+      final left = tester.getRect(find.byType(VerticalDivider)).right;
+      expect(card.center.dx, closeTo((left + 1600) / 2, 1));
     });
   });
 
@@ -408,7 +412,7 @@ void main() {
       final h = Harness();
       await h.pump(tester, screen);
       await openSheet(tester);
-      await tester.tap(find.byTooltip('Paste'));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Paste'));
       await tester.pumpAndSettle();
       expect(find.text('https://example.com/pasted'), findsOneWidget);
     });

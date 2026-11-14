@@ -87,6 +87,16 @@ void main() {
   });
 
   group('guest mode', () {
+    testWidgets('the guest avatar opens the sign-in sheet', (tester) async {
+      h = Harness();
+      await h.pumpApp(tester);
+
+      expect(find.byTooltip('Account'), findsNothing);
+      await tester.tap(find.byTooltip('Sign in'));
+      await h.settle(tester);
+      expect(find.byType(SignInSheet), findsOneWidget);
+    });
+
     testWidgets('Add saves into the guest store at once, without a banner', (
       tester,
     ) async {
@@ -338,6 +348,10 @@ void main() {
   group('guest to account', () {
     testWidgets('guest links upload once on sign-in, keep createdAt, the '
         'guest store empties and the merged list shows', (tester) async {
+      // Tall enough for all three (taller) cards to be built.
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       h = Harness();
       await h.localStore.upsert(
         _bookmark('https://example.com/g1', DateTime.utc(2026, 1, 1)),
@@ -365,7 +379,10 @@ void main() {
       );
       expect(find.text('Added 2 saved links to your account'), findsOneWidget);
       expect(find.text('From Another Device'), findsOneWidget);
-      expect(find.text('example.com'), findsNWidgets(2));
+      // The two untitled guest links (still fetching, host in the meta
+      // line) plus the account link's site line.
+      expect(find.text('Fetching article…'), findsNWidgets(2));
+      expect(find.text('example.com'), findsNWidgets(3));
       final uploads = h.repo.upserts;
       expect(uploads, 2);
 
@@ -807,6 +824,38 @@ void main() {
   });
 
   group('signed-in scope', () {
+    testWidgets('the avatar menu shows the account email and signs out', (
+      tester,
+    ) async {
+      h = Harness(initialState: Harness.signedIn);
+      await h.pumpApp(tester);
+
+      expect(find.byTooltip('Sign in'), findsNothing);
+      await tester.tap(find.byTooltip('Account'));
+      await h.settle(tester);
+      expect(find.text('test@example.com'), findsOneWidget);
+      await tester.tap(find.text('Sign out'));
+      await h.settle(tester);
+
+      expect(h.auth.signOutCalls, 1);
+      expect(find.byTooltip('Sign in'), findsOneWidget);
+    });
+
+    testWidgets('a user without email is labelled by display name', (
+      tester,
+    ) async {
+      h = Harness(
+        initialState: const SignedIn(
+          AuthUser(uid: 'test-uid', displayName: 'Only Name'),
+        ),
+      );
+      await h.pumpApp(tester);
+
+      await tester.tap(find.byTooltip('Account'));
+      await h.settle(tester);
+      expect(find.text('Only Name'), findsOneWidget);
+    });
+
     testWidgets('the Add sheet saves through the session repository', (
       tester,
     ) async {

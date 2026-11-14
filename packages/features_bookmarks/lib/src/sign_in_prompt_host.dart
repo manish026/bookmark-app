@@ -1,5 +1,6 @@
 import 'package:features_bookmarks/src/providers.dart';
 import 'package:features_bookmarks/src/sign_in_prompt_controller.dart';
+import 'package:features_bookmarks/src/theme/bookmark_text.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -127,14 +128,24 @@ class _PromptContent extends StatelessWidget {
             header: true,
             child: Text(
               'Keep your links safe and on all your devices',
-              style: theme.textTheme.titleMedium,
+              style: serifStyle(
+                20,
+                height: 26,
+                weight: FontWeight.w600,
+                color: theme.colorScheme.onSurface,
+              ),
             ),
           ),
           const SizedBox(height: 8),
           Text(
             'Sign in with Google to sync your bookmarks. '
             'You can keep using the app without an account.',
-            style: theme.textTheme.bodyMedium,
+            style: serifStyle(
+              15,
+              height: 21,
+              italic: true,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 16),
           FilledButton(

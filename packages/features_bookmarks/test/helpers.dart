@@ -19,6 +19,9 @@ Bookmark makeBookmark(
   MetadataStatus status = MetadataStatus.complete,
   int attempts = 0,
   DateTime? createdAt,
+  BookmarkStatus readState = BookmarkStatus.unread,
+  bool isFavorite = false,
+  List<String> tags = const [],
 }) {
   final u = url ?? 'https://example.com/$id';
   return Bookmark(
@@ -32,7 +35,9 @@ Bookmark makeBookmark(
     siteName: siteName,
     metadataStatus: status,
     metadataAttempts: attempts,
-    status: BookmarkStatus.unread,
+    status: readState,
+    isFavorite: isFavorite,
+    tags: tags,
     createdAt: createdAt ?? epoch,
     updatedAt: createdAt ?? epoch,
     savedFrom: SavedFrom.add,
@@ -50,6 +55,21 @@ class FakeUrlOpener implements UrlOpener {
   }
 }
 
+class FakeLinkSharer implements LinkSharer {
+  final shared = <Uri>[];
+
+  @override
+  Future<void> share(Uri url, {String? subject, Rect? origin}) async =>
+      shared.add(url);
+}
+
+class FakeClipboardWriter implements ClipboardWriter {
+  final written = <String>[];
+
+  @override
+  Future<void> writeText(String text) async => written.add(text);
+}
+
 class FakeClipboardReader implements ClipboardReader {
   String? text;
 
@@ -62,6 +82,7 @@ class Harness {
     InMemoryBookmarkRepository? repo,
     FakeMetadataFetcher? fetcher,
     this.signedIn = true,
+    this.accountLabel = 'reader@example.com',
     this.enrichmentEnabled = true,
     SignInPromptState promptState = const SignInPromptState(),
     DateTime Function()? now,
@@ -71,10 +92,13 @@ class Harness {
        policy = SignInPromptPolicy(now: now ?? () => epoch);
 
   final bool signedIn;
+  final String? accountLabel;
   final bool enrichmentEnabled;
   final InMemoryPromptStateStore promptStore;
   final SignInPromptPolicy policy;
   final clipboard = FakeClipboardReader();
+  final clipboardWriter = FakeClipboardWriter();
+  final sharer = FakeLinkSharer();
   int signInRequests = 0;
 
   final InMemoryBookmarkRepository repo;
@@ -95,6 +119,9 @@ class Harness {
       ),
       urlOpenerProvider.overrideWithValue(opener),
       isSignedInProvider.overrideWithValue(signedIn),
+      accountLabelProvider.overrideWithValue(signedIn ? accountLabel : null),
+      linkSharerProvider.overrideWithValue(sharer),
+      clipboardWriterProvider.overrideWithValue(clipboardWriter),
       requestSignInProvider.overrideWithValue((_) async => signInRequests++),
       promptStateStoreProvider.overrideWithValue(promptStore),
       signInPromptPolicyProvider.overrideWithValue(policy),
