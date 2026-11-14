@@ -1,39 +1,17 @@
-<!--
-This README describes the package. If you publish this package to pub.dev,
-this README's contents appear on the landing page for your package.
+# metadata
 
-For information about how to write a good package README, see the guide for
-[writing package pages](https://dart.dev/tools/pub/writing-package-pages).
+`HttpMetadataFetcher` implements `MetadataFetcher` from `bookmarks_domain`.
 
-For general information about developing packages, see the Dart guide for
-[creating packages](https://dart.dev/tools/pub/create-packages)
-and the Flutter guide for
-[developing packages and plugins](https://flutter.dev/to/develop-packages).
--->
+Strategies, tried in order (each in `lib/src/strategies/`): YouTube oEmbed,
+Reddit `.json`, then generic Open Graph / Twitter card / `<title>` from the
+document head. A strategy that fails or finds nothing falls through; if none
+finds anything the result is `Err(MetadataUnavailable)`.
 
-TODO: Put a short description of the package here that helps potential users
-know whether this package might be useful for them.
-
-## Features
-
-TODO: List what your package can do. Maybe include images, gifs, or videos.
-
-## Getting started
-
-TODO: List prerequisites and provide or point to information on how to
-start using the package.
-
-## Usage
-
-TODO: Include short and useful examples for package users. Add longer examples
-to `/example` folder.
+Safety: http(s) only; localhost, `*.local` and private, loopback or link-local
+IPs are refused at every redirect hop; redirects, body size and total time are
+capped.
 
 ```dart
-const like = 'sample';
+final fetcher = HttpMetadataFetcher(http.Client());
+final result = await fetcher.fetch(Uri.parse('https://example.com'));
 ```
-
-## Additional information
-
-TODO: Tell users more about the package: where to find more information, how to
-contribute to the package, how to file issues, what response they can expect
-from the package authors, and more.

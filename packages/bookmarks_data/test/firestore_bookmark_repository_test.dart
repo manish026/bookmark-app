@@ -1,0 +1,344 @@
+// Mocks of sealed Firestore types are the supported way to stub them.
+// ignore_for_file: subtype_of_sealed_class
+
+import 'dart:async';
+
+import 'package:bookmarks_data/bookmarks_data.dart';
+import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:core/core.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockFirestore extends Mock implements FirebaseFirestore {}
+
+class _MockCollection extends Mock
+    implements CollectionReference<Map<String, dynamic>> {}
+
+class _MockDoc extends Mock
+    implements DocumentReference<Map<String, dynamic>> {}
+
+class _MockSnap extends Mock
+    implements DocumentSnapshot<Map<String, dynamic>> {}
+
+Bookmark _bm(
+  String id, {
+  required DateTime createdAt,
+  String? title,
+  MetadataStatus status = MetadataStatus.pending,
+  int attempts = 0,
+}) => Bookmark(
+  id: id,
+  url: 'https://example.com/$id',
+  normalizedUrl: 'https://example.com/$id',
+  source: BookmarkSource.web,
+  title: title,
+  metadataStatus: status,
+  metadataAttempts: attempts,
+  status: BookmarkStatus.unread,
+  createdAt: createdAt,
+  updatedAt: createdAt,
+  savedFrom: SavedFrom.add,
+);
+
+void main() {
+  final t0 = DateTime.utc(2026, 11, 14, 10);
+  late FakeFirebaseFirestore fake;
+  late DateTime clock;
+  late FirestoreBookmarkRepository repo;
+
+  setUp(() {
+    fake = FakeFirebaseFirestore();
+    clock = DateTime.utc(2026, 11, 14, 12);
+    repo = FirestoreBookmarkRepository(fake, 'u1', now: () => clock);
+  });
+
+  setUpAll(() {
+    registerFallbackValue(const GetOptions());
+    registerFallbackValue(<String, Object?>{});
+  });
+
+  test(
+    'upsert creates the document under users/{uid}/bookmarks/{id}',
+    () async {
+      final b = _bm('a', createdAt: t0);
+      final r = await repo.upsert(b);
+      expect(r.valueOrNull, b);
+      final doc = await fake.doc('users/u1/bookmarks/a').get();
+      expect(doc.exists, isTrue);
+      expect(doc.data()!['url'], 'https://example.com/a');
+    },
+  );
+
+  test('upsert on existing id keeps createdAt and filled fields', () async {
+    await repo.upsert(_bm('a', createdAt: t0, title: 'Filled'));
+    clock = DateTime.utc(2026, 11, 15);
+    final r = await repo.upsert(_bm('a', createdAt: clock, title: 'New'));
+    final stored = r.valueOrNull!;
+    expect(stored.createdAt, t0);
+    expect(stored.title, 'Filled');
+    expect(stored.updatedAt, clock);
+    final page = (await repo.fetchPage()).valueOrNull!;
+    expect(page.items, hasLength(1));
+    expect(page.items.single.createdAt, t0);
+    expect(page.items.single.updatedAt, clock);
+  });
+
+  test('watchBookmarks emits newest first and respects the limit', () async {
+    await repo.upsert(_bm('old', createdAt: t0));
+    await repo.upsert(_bm('mid', createdAt: t0.add(const Duration(hours: 1))));
+    await repo.upsert(_bm('new', createdAt: t0.add(const Duration(hours: 2))));
+    final first = await repo.watchBookmarks(limit: 2).first;
+    expect(first.map((b) => b.id), ['new', 'mid']);
+  });
+
+  test('watchBookmarks reflects later writes immediately', () async {
+    final emissions = <List<String>>[];
+    final sub = repo.watchBookmarks().listen(
+      (l) => emissions.add([for (final b in l) b.id]),
+    );
+    await Future<void>.delayed(Duration.zero);
+    await repo.upsert(_bm('a', createdAt: t0));
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
+    expect(emissions.last, ['a']);
+  });
+
+  test('fetchPage pages with a cursor until exhausted', () async {
+    for (var i = 0; i < 5; i++) {
+      await repo.upsert(_bm('b$i', createdAt: t0.add(Duration(hours: i))));
+    }
+    final p1 = (await repo.fetchPage(limit: 2)).valueOrNull!;
+    expect(p1.items.map((b) => b.id), ['b4', 'b3']);
+    expect(p1.nextCursor, isNotNull);
+    final p2 = (await repo.fetchPage(
+      cursor: p1.nextCursor,
+      limit: 2,
+    )).valueOrNull!;
+    expect(p2.items.map((b) => b.id), ['b2', 'b1']);
+    final p3 = (await repo.fetchPage(
+      cursor: p2.nextCursor,
+      limit: 2,
+    )).valueOrNull!;
+    expect(p3.items.map((b) => b.id), ['b0']);
+    expect(p3.nextCursor, isNull);
+  });
+
+  test('fetchPage rejects a foreign cursor with Unknown', () async {
+    final r = await repo.fetchPage(cursor: 'nope');
+    expect(r.failureOrNull, isA<Unknown>());
+  });
+
+  test(
+    'applyMetadata fills only null fields and sets status/attempts',
+    () async {
+      await repo.upsert(_bm('a', createdAt: t0, title: 'Keep'));
+      final r = await repo.applyMetadata(
+        id: 'a',
+        patch: const MetadataPatch(
+          status: MetadataStatus.complete,
+          attempts: 1,
+          title: 'Overwrite?',
+          description: 'Desc',
+          imageUrl: 'https://img',
+          siteName: 'Site',
+        ),
+      );
+      expect(r.isOk, isTrue);
+      final b = (await repo.fetchPage()).valueOrNull!.items.single;
+      expect(b.title, 'Keep');
+      expect(b.description, 'Desc');
+      expect(b.imageUrl, 'https://img');
+      expect(b.siteName, 'Site');
+      expect(b.metadataStatus, MetadataStatus.complete);
+      expect(b.metadataAttempts, 1);
+
+      await repo.applyMetadata(
+        id: 'a',
+        patch: const MetadataPatch(
+          status: MetadataStatus.complete,
+          attempts: 2,
+          description: 'Other',
+        ),
+      );
+      final again = (await repo.fetchPage()).valueOrNull!.items.single;
+      expect(again.description, 'Desc');
+      expect(again.metadataAttempts, 2);
+    },
+  );
+
+  test('applyMetadata on a missing id is NotFound', () async {
+    final r = await repo.applyMetadata(
+      id: 'ghost',
+      patch: const MetadataPatch(status: MetadataStatus.failed, attempts: 3),
+    );
+    expect(r.failureOrNull, isA<NotFound>());
+  });
+
+  test(
+    'findNeedingMetadata filters by status and attempts, honours limit',
+    () async {
+      await repo.upsert(_bm('p0', createdAt: t0));
+      await repo.upsert(_bm('p1', createdAt: t0, attempts: 2));
+      await repo.upsert(_bm('p3', createdAt: t0, attempts: 3));
+      await repo.upsert(
+        _bm('done', createdAt: t0, status: MetadataStatus.complete),
+      );
+      final r = (await repo.findNeedingMetadata()).valueOrNull!;
+      expect(r.map((b) => b.id).toSet(), {'p0', 'p1'});
+      final limited = (await repo.findNeedingMetadata(limit: 1)).valueOrNull!;
+      expect(limited, hasLength(1));
+      final strict = (await repo.findNeedingMetadata(maxAttempts: 1))
+          .valueOrNull!;
+      expect(strict.map((b) => b.id), ['p0']);
+    },
+  );
+
+  test('delete removes, and deleting a missing id is Ok', () async {
+    await repo.upsert(_bm('a', createdAt: t0));
+    expect((await repo.delete('a')).isOk, isTrue);
+    expect((await repo.fetchPage()).valueOrNull!.items, isEmpty);
+    expect((await repo.delete('a')).isOk, isTrue);
+    expect((await repo.delete('never-existed')).isOk, isTrue);
+  });
+
+  test('restore re-creates exactly as it was', () async {
+    final b = _bm('a', createdAt: t0, title: 'T', attempts: 2);
+    await repo.upsert(b);
+    await repo.delete('a');
+    clock = DateTime.utc(2027);
+    expect((await repo.restore(b)).isOk, isTrue);
+    expect((await repo.fetchPage()).valueOrNull!.items.single, b);
+  });
+
+  test('bookmarks are isolated per uid', () async {
+    await repo.upsert(_bm('a', createdAt: t0));
+    final other = FirestoreBookmarkRepository(fake, 'u2', now: () => clock);
+    expect((await other.fetchPage()).valueOrNull!.items, isEmpty);
+  });
+
+  test(
+    'documents from a newer client with unknown values still load',
+    () async {
+      await fake.doc('users/u1/bookmarks/x').set({
+        'url': 'https://n.com',
+        'source': 'mastodon',
+        'metadataStatus': 'v2-state',
+        'createdAt': Timestamp.fromDate(t0),
+        'future': 1,
+      });
+      final b = (await repo.fetchPage()).valueOrNull!.items.single;
+      expect(b.source, BookmarkSource.web);
+      expect(b.metadataStatus, MetadataStatus.pending);
+    },
+  );
+
+  group('failures never throw', () {
+    late _MockFirestore fs;
+    late _MockCollection col;
+    late _MockDoc doc;
+
+    setUp(() {
+      fs = _MockFirestore();
+      col = _MockCollection();
+      doc = _MockDoc();
+      when(() => fs.collection(any())).thenReturn(col);
+      when(() => col.doc(any())).thenReturn(doc);
+    });
+
+    FirestoreBookmarkRepository mockRepo({
+      Duration grace = const Duration(milliseconds: 50),
+    }) => FirestoreBookmarkRepository(
+      fs,
+      'u1',
+      now: () => clock,
+      localWriteGrace: grace,
+    );
+
+    FirebaseException ex(String code) =>
+        FirebaseException(plugin: 'cloud_firestore', code: code);
+
+    final cases = <String, Matcher>{
+      'permission-denied': isA<PermissionDenied>(),
+      'unavailable': isA<Offline>(),
+      'network-request-failed': isA<Offline>(),
+      'unauthenticated': isA<Unauthenticated>(),
+      'not-found': isA<NotFound>(),
+      'aborted': isA<Unknown>(),
+    };
+
+    for (final entry in cases.entries) {
+      test('delete maps ${entry.key}', () async {
+        when(() => doc.delete()).thenAnswer((_) => Future.error(ex(entry.key)));
+        final r = await mockRepo().delete('a');
+        expect(r.failureOrNull, entry.value);
+      });
+    }
+
+    test('thrown (not returned) errors are mapped', () async {
+      when(() => fs.collection(any())).thenThrow(ex('permission-denied'));
+      final r = await mockRepo().fetchPage();
+      expect(r.failureOrNull, isA<PermissionDenied>());
+      final w = await mockRepo().findNeedingMetadata();
+      expect(w.failureOrNull, isA<PermissionDenied>());
+    });
+
+    test('watchBookmarks surfaces a Failure as a stream error', () async {
+      when(() => fs.collection(any())).thenThrow(ex('permission-denied'));
+      await expectLater(
+        mockRepo().watchBookmarks(),
+        emitsError(isA<PermissionDenied>()),
+      );
+    });
+
+    test(
+      'upsert while offline (read unavailable, write hangs) is Ok',
+      () async {
+        final missing = _MockSnap();
+        when(() => missing.exists).thenReturn(false);
+        var calls = 0;
+        when(() => doc.get(any())).thenAnswer((inv) {
+          calls++;
+          final options = inv.positionalArguments.isEmpty
+              ? null
+              : inv.positionalArguments.first as GetOptions?;
+          if (options?.source == Source.cache) return Future.value(missing);
+          return Future.error(ex('unavailable'));
+        });
+        when(() => doc.set(any(), any()))
+            .thenAnswer((_) => Completer<void>().future);
+        when(() => doc.set(any())).thenAnswer((_) => Completer<void>().future);
+        final b = _bm('a', createdAt: t0);
+        final r = await mockRepo().upsert(b);
+        expect(r.valueOrNull, b);
+        expect(calls, 2);
+      },
+    );
+
+    test('a quick server rejection on write is reported', () async {
+      final missing = _MockSnap();
+      when(() => missing.exists).thenReturn(false);
+      when(() => doc.get(any())).thenAnswer((_) => Future.value(missing));
+      when(() => doc.get()).thenAnswer((_) => Future.value(missing));
+      when(() => doc.set(any()))
+          .thenAnswer((_) => Future.error(ex('permission-denied')));
+      final r = await mockRepo().upsert(_bm('a', createdAt: t0));
+      expect(r.failureOrNull, isA<PermissionDenied>());
+    });
+
+    test('waitForPendingWrites times out as Offline', () async {
+      when(() => fs.waitForPendingWrites())
+          .thenAnswer((_) => Completer<void>().future);
+      final r = await mockRepo().waitForPendingWrites(
+        timeout: const Duration(milliseconds: 20),
+      );
+      expect(r.failureOrNull, isA<Offline>());
+    });
+
+    test('waitForPendingWrites resolves Ok when flushed', () async {
+      when(() => fs.waitForPendingWrites()).thenAnswer((_) async {});
+      expect((await mockRepo().waitForPendingWrites()).isOk, isTrue);
+    });
+  });
+}

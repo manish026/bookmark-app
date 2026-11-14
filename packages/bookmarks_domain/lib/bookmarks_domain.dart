@@ -2,6 +2,15 @@
 library;
 
 export 'src/bookmark.dart';
+export 'src/bookmark_id.dart';
 export 'src/bookmark_repository.dart';
 export 'src/metadata.dart';
 export 'src/pending_queue.dart';
+export 'src/source_detector.dart';
+export 'src/usecases/delete_bookmark.dart';
+export 'src/usecases/enrich_pending_bookmarks.dart';
+export 'src/usecases/flush_pending_shares.dart';
+export 'src/usecases/queue_share.dart';
+export 'src/usecases/restore_bookmark.dart';
+export 'src/usecases/save_bookmark.dart';
+export 'src/usecases/sign_out_safely.dart';

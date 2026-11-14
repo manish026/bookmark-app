@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Optional string field: absent, null, or a string up to `max` chars.
+    function optionalString(d, field, max) {
+      return !(field in d) || d[field] == null
+        || (d[field] is string && d[field].size() <= max);
+    }
+
+    function validBookmark(d, id) {
+      return d.keys().hasOnly([
+          'id', 'url', 'normalizedUrl', 'source', 'title', 'description',
+          'imageUrl', 'siteName', 'metadataStatus', 'metadataAttempts',
+          'status', 'createdAt', 'updatedAt', 'savedFrom', 'schemaVersion'
+        ])
+        && d.keys().hasAll([
+          'url', 'normalizedUrl', 'source', 'metadataStatus', 'status',
+          'createdAt', 'updatedAt', 'savedFrom', 'schemaVersion'
+        ])
+        && (!('id' in d) || d.id == id)
+        && d.url is string
+        && d.url.size() >= 1 && d.url.size() <= 2048
+        && (d.url.matches('http://.*') || d.url.matches('https://.*'))
+        && d.normalizedUrl is string && d.normalizedUrl.size() <= 2048
+        && d.source in ['youtube', 'reddit', 'instagram', 'substack', 'x', 'web']
+        && d.metadataStatus in ['pending', 'complete', 'partial', 'failed']
+        && d.status in ['unread', 'read', 'archived']
+        && d.savedFrom in ['share', 'add']
+        && d.schemaVersion is int && d.schemaVersion >= 1
+        && (!('metadataAttempts' in d)
+            || (d.metadataAttempts is int
+                && d.metadataAttempts >= 0 && d.metadataAttempts <= 10))
+        && optionalString(d, 'title', 300)
+        && optionalString(d, 'description', 1000)
+        && optionalString(d, 'siteName', 300)
+        && optionalString(d, 'imageUrl', 2048)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    match /users/{uid}/bookmarks/{id} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validId() {
+        return id.matches('[0-9a-f]{64}');
+      }
+
+      allow read: if isOwner();
+
+      allow create: if isOwner() && validId()
+        && validBookmark(request.resource.data, id);
+
+      allow update: if isOwner() && validId()
+        && validBookmark(request.resource.data, id)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.url == resource.data.url
+        && request.resource.data.normalizedUrl == resource.data.normalizedUrl
+        && request.resource.data.source == resource.data.source;
+
+      allow delete: if isOwner();
+    }
+
+    // Everything else is denied by default.
+  }
+}

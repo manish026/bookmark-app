@@ -18,13 +18,14 @@ dependencies:
   shared_preferences: ^2.5.6
 
 dev_dependencies:
+  fake_cloud_firestore: ^4.5.0
+  firebase_auth: ^7.0.1
+  flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
-  fake_cloud_firestore: ^4.5.0
-  mocktail: ^1.0.5
   integration_test:
     sdk: flutter
+  mocktail: ^1.0.5
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
