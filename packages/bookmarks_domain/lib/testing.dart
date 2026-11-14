@@ -8,7 +8,8 @@ import 'package:core/core.dart';
 
 /// Faithful in-memory [BookmarkRepository].
 class InMemoryBookmarkRepository implements BookmarkRepository {
-  /// Creates an empty repository. [now] stamps `updatedAt` on metadata.
+  /// Creates an empty repository. [now] stamps `updatedAt` on metadata,
+  /// favourite, status and tag changes.
   InMemoryBookmarkRepository({DateTime Function() now = DateTime.now})
     : _now = now;
 
@@ -26,6 +27,10 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
 
   /// When set, [findNeedingMetadata] returns this failure.
   Failure? findFailure;
+
+  /// When set, [setFavorite], [setStatus] and [setTags] return this failure
+  /// without changing data.
+  Failure? setFailure;
 
   /// Ids whose next upsert is accepted locally but refused by the server
   /// later, as a Firestore write queued offline that the rules reject: the
@@ -69,6 +74,9 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
     Object? cursor,
     int limit = 50,
   }) async {
+    if (cursor != null && cursor is! int) {
+      return const Result.err(Unknown('Invalid page cursor'));
+    }
     final all = _sorted();
     final start = cursor is int ? cursor : 0;
     final end = (start + limit).clamp(0, all.length);
@@ -118,6 +126,35 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
       metadataAttempts: patch.attempts,
       updatedAt: _now(),
     );
+    _notify();
+    return const Result.ok(null);
+  }
+
+  @override
+  Future<Result<void>> setFavorite(String id, bool value) =>
+      _set(id, (b) => b.copyWith(isFavorite: value));
+
+  @override
+  Future<Result<void>> setStatus(String id, BookmarkStatus status) =>
+      _set(id, (b) => b.copyWith(status: status));
+
+  @override
+  Future<Result<void>> setTags(String id, List<String> tags) async {
+    final invalid = checkTagLimits(tags);
+    if (invalid != null) return Result.err(invalid);
+    return _set(id, (b) => b.copyWith(tags: tags));
+  }
+
+  Future<Result<void>> _set(
+    String id,
+    Bookmark Function(Bookmark) change,
+  ) async {
+    final failure = setFailure;
+    if (failure != null) return Result.err(failure);
+    final existing = _items[id];
+    if (existing == null) return const Result.err(NotFound('No such bookmark'));
+    _rejected.remove(id);
+    _items[id] = change(existing).copyWith(updatedAt: _now());
     _notify();
     return const Result.ok(null);
   }

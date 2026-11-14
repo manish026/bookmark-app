@@ -206,6 +206,78 @@ void main() {
     expect(b.metadataAttempts, 2);
   });
 
+  testWidgets('favourite, status and tags pass the rules, clear by removing '
+      'the field, and survive a re-save', (_) async {
+    final t = DateTime.utc(2026, 11, 14, 10);
+    final b = _bookmark('flags', t);
+    await repo.upsert(b);
+    final maxTags = [for (var i = 0; i < 20; i++) '$i'.padLeft(40, '漢')];
+    expect((await repo.setFavorite(b.id, true)).isOk, isTrue);
+    expect((await repo.setTags(b.id, maxTags)).isOk, isTrue);
+    expect((await repo.setStatus(b.id, BookmarkStatus.archived)).isOk, isTrue);
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+    expect((await repo.rejectedAmong([b.id])).valueOrNull, isEmpty);
+    var doc = (await serverDocs())[b.id]!;
+    expect(doc['isFavorite'], isTrue);
+    expect(doc['tags'], maxTags);
+    expect(doc['status'], 'archived');
+    expect((doc['createdAt'] as Timestamp).toDate().toUtc(), t);
+
+    // Saving the same link again keeps all three.
+    final again = await repo.upsert(
+      _bookmark('flags', t.add(const Duration(days: 1))),
+    );
+    expect(again.valueOrNull!.isFavorite, isTrue);
+    expect(again.valueOrNull!.tags, maxTags);
+    expect(again.valueOrNull!.status, BookmarkStatus.archived);
+
+    expect((await repo.setFavorite(b.id, false)).isOk, isTrue);
+    expect((await repo.setTags(b.id, const [])).isOk, isTrue);
+    expect((await repo.setStatus(b.id, BookmarkStatus.unread)).isOk, isTrue);
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+    doc = (await serverDocs())[b.id]!;
+    expect(doc.containsKey('isFavorite'), isFalse);
+    expect(doc.containsKey('tags'), isFalse);
+    expect(doc['status'], 'unread');
+    expect((await repo.fetchPage()).valueOrNull!.items.single.createdAt, t);
+  });
+
+  testWidgets('a setter on a document missing from the cache reads the '
+      'server; a missing id is NotFound', (_) async {
+    final b = _bookmark('setter-uncached', DateTime.utc(2026, 11, 14, 10));
+    await repo.upsert(b);
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+    await FirestoreBootstrap.clearLocalCache(firestore);
+    final fresh = FirestoreBookmarkRepository(firestore, uid);
+    expect((await fresh.setTags(b.id, ['server'])).isOk, isTrue);
+    expect((await fresh.waitForPendingWrites()).isOk, isTrue);
+    expect((await serverDocs())[b.id]!['tags'], ['server']);
+    expect(
+      (await fresh.setFavorite(_id('never-saved'), true)).failureOrNull,
+      isA<NotFound>(),
+    );
+  });
+
+  testWidgets('an offline favourite change returns at once and counts as '
+      'unsynced until it reaches the server', (_) async {
+    final b = _bookmark('offline-flag', DateTime.utc(2026, 11, 14, 10));
+    await repo.upsert(b);
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+    expect((await repo.countUnsynced()).valueOrNull, 0);
+
+    await firestore.disableNetwork();
+    final watch = Stopwatch()..start();
+    expect((await repo.setFavorite(b.id, true)).isOk, isTrue);
+    watch.stop();
+    expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+    expect((await repo.countUnsynced()).valueOrNull, 1);
+
+    await firestore.enableNetwork();
+    expect((await repo.waitForPendingWrites()).isOk, isTrue);
+    expect((await repo.countUnsynced()).valueOrNull, 0);
+    expect((await serverDocs())[b.id]!['isFavorite'], isTrue);
+  });
+
   testWidgets('delete, restore and pending-write flush', (_) async {
     final b = _bookmark('r', DateTime.utc(2026, 11, 14, 10));
     await repo.upsert(b);

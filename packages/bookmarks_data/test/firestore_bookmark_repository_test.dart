@@ -244,6 +244,27 @@ void main() {
     },
   );
 
+  test('setFavorite(false) and setTags([]) remove the fields from the '
+      'document; status is always written', () async {
+    await repo.upsert(_bm('a', createdAt: t0));
+    final ref = fake.doc('users/u1/bookmarks/a');
+    await repo.setFavorite('a', true);
+    await repo.setTags('a', ['x']);
+    await repo.setStatus('a', BookmarkStatus.archived);
+    var data = (await ref.get()).data()!;
+    expect(data['isFavorite'], isTrue);
+    expect(data['tags'], ['x']);
+    expect(data['status'], 'archived');
+    expect((data['createdAt'] as Timestamp).toDate().toUtc(), t0);
+    await repo.setFavorite('a', false);
+    await repo.setTags('a', const []);
+    await repo.setStatus('a', BookmarkStatus.unread);
+    data = (await ref.get()).data()!;
+    expect(data.containsKey('isFavorite'), isFalse);
+    expect(data.containsKey('tags'), isFalse);
+    expect(data['status'], 'unread');
+  });
+
   group('failures never throw', () {
     late _MockFirestore fs;
     late _MockCollection col;
@@ -465,6 +486,107 @@ void main() {
             verify(() => doc.update(captureAny())).captured.single as Map;
         expect(update['title'], 'T');
         expect(update.containsKey('description'), isFalse);
+      });
+
+      test('setters on a cached doc update only their field and updatedAt, '
+          'never read the server, and return while the write is pending '
+          '(offline)', () async {
+        reads(cached: stored(title: 'Keep'));
+        when(() => doc.update(any()))
+            .thenAnswer((_) => Completer<void>().future);
+        final repo = mockRepo();
+        const second = Duration(seconds: 1);
+        expect(
+          (await repo.setFavorite('a', true).timeout(second)).isOk,
+          isTrue,
+        );
+        expect(
+          (await repo.setStatus('a', BookmarkStatus.archived).timeout(second))
+              .isOk,
+          isTrue,
+        );
+        expect(
+          (await repo.setTags('a', ['x', 'y']).timeout(second)).isOk,
+          isTrue,
+        );
+        expect(serverReads, 0);
+        verifyNever(() => doc.set(any(), any()));
+        verifyNever(() => doc.set(any()));
+        final updates = verify(() => doc.update(captureAny())).captured;
+        final stamp = Timestamp.fromDate(clock);
+        expect(updates, [
+          {'isFavorite': true, 'updatedAt': stamp},
+          {'status': 'archived', 'updatedAt': stamp},
+          {
+            'tags': ['x', 'y'],
+            'updatedAt': stamp,
+          },
+        ]);
+      });
+
+      test('clearing removes the field (omitted when false / empty)', () async {
+        reads(cached: stored());
+        when(() => doc.update(any())).thenAnswer((_) async {});
+        final repo = mockRepo();
+        await repo.setFavorite('a', false);
+        await repo.setTags('a', const []);
+        final updates = verify(() => doc.update(captureAny())).captured;
+        expect((updates[0] as Map)['isFavorite'], FieldValue.delete());
+        expect((updates[1] as Map)['tags'], FieldValue.delete());
+      });
+
+      test('setters ask the server only when not cached; missing is '
+          'NotFound and writes nothing', () async {
+        reads(server: stored());
+        when(() => doc.update(any())).thenAnswer((_) async {});
+        expect((await mockRepo().setFavorite('a', true)).isOk, isTrue);
+        expect(serverReads, 1);
+
+        final missing = _MockSnap();
+        when(() => missing.exists).thenReturn(false);
+        reads(server: missing);
+        clearInteractions(doc);
+        reads(server: missing);
+        for (final r in [
+          await mockRepo().setFavorite('a', true),
+          await mockRepo().setStatus('a', BookmarkStatus.archived),
+          await mockRepo().setTags('a', ['t']),
+        ]) {
+          expect(r.failureOrNull, isA<NotFound>());
+        }
+        verifyNever(() => doc.update(any()));
+      });
+
+      test('setTags over the limits is InvalidInput without any I/O', () async {
+        reads(cached: stored());
+        final r = await mockRepo().setTags('a', [
+          for (var i = 0; i < 21; i++) 't$i',
+        ]);
+        expect(r.failureOrNull, isA<InvalidInput>());
+        verifyNever(() => doc.get(any()));
+        verifyNever(() => doc.update(any()));
+      });
+
+      test('a setter the server refuses after the grace is reported once by '
+          'waitForPendingWrites and per id by rejectedAmong, until the id is '
+          'written again', () async {
+        reads(cached: stored());
+        final rejected = Completer<void>();
+        when(() => doc.update(any())).thenAnswer((_) => rejected.future);
+        when(() => fs.waitForPendingWrites()).thenAnswer((_) async {});
+        final repo = mockRepo(grace: const Duration(milliseconds: 10));
+        expect((await repo.setTags('a', ['t'])).isOk, isTrue);
+        rejected.completeError(ex('permission-denied'));
+        expect(
+          (await repo.waitForPendingWrites()).failureOrNull,
+          isA<PermissionDenied>(),
+        );
+        expect((await repo.waitForPendingWrites()).isOk, isTrue);
+        expect((await repo.rejectedAmong(['a', 'b'])).valueOrNull, {'a'});
+
+        when(() => doc.update(any())).thenAnswer((_) async {});
+        await repo.setFavorite('a', true);
+        expect((await repo.rejectedAmong(['a'])).valueOrNull, isEmpty);
       });
     });
 

@@ -25,10 +25,21 @@ class SignInScreen extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    Icons.bookmarks_rounded,
-                    size: 72,
-                    color: scheme.primary,
+                  Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Icon(
+                          Icons.bookmarks_rounded,
+                          size: 48,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Text(

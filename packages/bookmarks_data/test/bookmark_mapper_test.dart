@@ -65,6 +65,32 @@ void main() {
       expect(map.containsKey('imageUrl'), isFalse);
       expect(map.containsKey('siteName'), isFalse);
       expect(map['metadataAttempts'], 0);
+      // Not favourite and no tags are omitted too.
+      expect(map.containsKey('isFavorite'), isFalse);
+      expect(map.containsKey('tags'), isFalse);
+    });
+
+    test('writes isFavorite only when true and tags only when non-empty', () {
+      final map = BookmarkMapper.toMap(
+        full.copyWith(isFavorite: true, tags: ['b', 'a']),
+      );
+      expect(map['isFavorite'], isTrue);
+      expect(map['tags'], ['b', 'a']);
+      expect(map['status'], 'read');
+      final cleared = BookmarkMapper.toMap(
+        full.copyWith(isFavorite: false, tags: const []),
+      );
+      expect(cleared.containsKey('isFavorite'), isFalse);
+      expect(cleared.containsKey('tags'), isFalse);
+    });
+
+    test('archived status is written by name', () {
+      expect(
+        BookmarkMapper.toMap(
+          full.copyWith(status: BookmarkStatus.archived),
+        )['status'],
+        'archived',
+      );
     });
   });
 
@@ -76,6 +102,63 @@ void main() {
         fallbackNow: fallback,
       );
       expect(back, full);
+      final tagged = full.copyWith(
+        isFavorite: true,
+        tags: ['work', 'read later'],
+        status: BookmarkStatus.archived,
+      );
+      expect(
+        BookmarkMapper.fromMap(
+          'abc',
+          BookmarkMapper.toMap(tagged),
+          fallbackNow: fallback,
+        ),
+        tagged,
+      );
+    });
+
+    test('missing isFavorite and tags default to false and empty', () {
+      final b = BookmarkMapper.fromMap('i', {
+        'url': 'u',
+      }, fallbackNow: fallback)!;
+      expect(b.isFavorite, isFalse);
+      expect(b.tags, isEmpty);
+    });
+
+    test('garbage isFavorite and tags fall back to defaults', () {
+      for (final garbage in <Object?>[
+        null,
+        1,
+        'true',
+        0,
+        <String>[],
+        {'a': 1},
+      ]) {
+        final b = BookmarkMapper.fromMap('i', {
+          'url': 'u',
+          'isFavorite': garbage,
+          'tags': garbage,
+        }, fallbackNow: fallback)!;
+        expect(b.isFavorite, isFalse, reason: '$garbage');
+        expect(b.tags, isEmpty, reason: '$garbage');
+      }
+    });
+
+    test('non-string tag elements are dropped, strings kept in order', () {
+      final b = BookmarkMapper.fromMap('i', {
+        'url': 'u',
+        'tags': [
+          'a',
+          1,
+          null,
+          'b',
+          true,
+          <String>['c'],
+          'a',
+        ],
+      }, fallbackNow: fallback)!;
+      expect(b.tags, ['a', 'b', 'a']);
+      expect(() => b.tags.add('x'), throwsUnsupportedError);
     });
 
     test('tolerates missing optional fields and defaults', () {

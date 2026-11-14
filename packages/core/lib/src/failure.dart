@@ -60,6 +60,13 @@ final class Cancelled extends Failure {
   const Cancelled([super.message]);
 }
 
+/// The input breaks a limit or format the store enforces (for example more
+/// than 20 tags, or a tag over 40 characters).
+final class InvalidInput extends Failure {
+  /// Creates an [InvalidInput].
+  const InvalidInput([super.message]);
+}
+
 /// Anything unexpected.
 final class Unknown extends Failure {
   /// Creates an [Unknown].

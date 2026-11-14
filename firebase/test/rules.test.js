@@ -16,6 +16,7 @@ import {
   query,
   setDoc,
   Timestamp,
+  deleteField,
   updateDoc,
 } from 'firebase/firestore';
 
@@ -304,6 +305,48 @@ describe('field validation', () => {
     it(`rejects non-string ${field}`, () => reject({ [field]: 5 }));
   }
 
+  // isFavorite (optional bool; clients omit it when false)
+  it('accepts isFavorite true', () => accept({ isFavorite: true }));
+  it('accepts isFavorite false', () => accept({ isFavorite: false }));
+  it('accepts absent isFavorite', () => accept({}));
+  it('rejects string isFavorite', () => reject({ isFavorite: 'true' }));
+  it('rejects numeric isFavorite', () => reject({ isFavorite: 1 }));
+  it('rejects null isFavorite', () => reject({ isFavorite: null }));
+
+  // tags (optional list; clients omit it when empty)
+  const tags = (n, len = 5, ch = 'a') =>
+    Array.from({ length: n }, (_, i) => `${i}`.padStart(len, ch));
+  it('accepts absent tags', () => accept({}));
+  it('accepts empty tags', () => accept({ tags: [] }));
+  it('accepts one tag', () => accept({ tags: ['work'] }));
+  it('accepts 20 tags', () => accept({ tags: tags(20) }));
+  it('rejects 21 tags', () => reject({ tags: tags(21) }));
+  it('accepts 20 tags of 40 chars', () => accept({ tags: tags(20, 40) }));
+  it('accepts 20 tags of 40 non-ASCII chars', () =>
+    accept({ tags: Array.from({ length: 20 }, () => '漢'.repeat(40)) }));
+  it('accepts 20 tags of 20 emoji (40 UTF-16 units)', () =>
+    accept({ tags: Array.from({ length: 20 }, () => '😀'.repeat(20)) }));
+  it('rejects an oversize tags blob (20 tags of 42 chars)', () =>
+    reject({ tags: tags(20, 42) }));
+  it('rejects one tag longer than the whole blob bound', () =>
+    reject({ tags: ['a'.repeat(821)] }));
+  it('rejects string tags', () => reject({ tags: 'work' }));
+  it('rejects map tags', () => reject({ tags: { a: 'work' } }));
+  it('rejects null tags', () => reject({ tags: null }));
+  it('rejects non-string tag elements (numbers)', () => reject({ tags: [1, 2] }));
+  it('rejects non-string tag elements (mixed)', () => reject({ tags: ['a', true] }));
+  // Firestore itself refuses nested arrays client-side; a map element is the
+  // remaining non-string shape.
+  it('rejects map tag elements', () => reject({ tags: [{ a: 'b' }] }));
+  it('accepts a tag of 40 chars', () => accept({ tags: ['ok', 'a'.repeat(40)] }));
+  it('rejects a tag of 41 chars (any position)', async () => {
+    await reject({ tags: ['a'.repeat(41)] });
+    await reject({ tags: [...tags(19), 'a'.repeat(41)] });
+  });
+  it('rejects an empty-string tag', () => reject({ tags: ['ok', ''] }));
+  it('rejects a non-string element at the last allowed position', () =>
+    reject({ tags: [...tags(19), 7] }));
+
   // timestamps
   it('rejects string createdAt', () => reject({ createdAt: '2026-01-01' }));
   it('rejects string updatedAt', () => reject({ updatedAt: '2026-01-01' }));
@@ -352,6 +395,90 @@ describe('updates', () => {
   it('rejects unknown field on update', async () => {
     await assertFails(updateDoc(ref(aliceDb()), { extra: 1 }));
   });
+
+  it('allows toggling isFavorite, tags and status on update', async () => {
+    const r = ref(aliceDb());
+    await assertSucceeds(
+      updateDoc(r, { isFavorite: true, updatedAt: Timestamp.now() }),
+    );
+    await assertSucceeds(
+      updateDoc(r, { tags: ['work', 'read later'], updatedAt: Timestamp.now() }),
+    );
+    await assertSucceeds(updateDoc(r, { status: 'archived', updatedAt: Timestamp.now() }));
+    await assertSucceeds(updateDoc(r, { status: 'unread', updatedAt: Timestamp.now() }));
+    // Clearing removes the fields (false / empty are omitted by clients).
+    await assertSucceeds(
+      updateDoc(r, {
+        isFavorite: deleteField(),
+        tags: deleteField(),
+        updatedAt: Timestamp.now(),
+      }),
+    );
+    const data = (await getDoc(r)).data();
+    if ('isFavorite' in data || 'tags' in data) {
+      throw new Error(`fields not removed: ${JSON.stringify(Object.keys(data))}`);
+    }
+  });
+
+  it('rejects invalid isFavorite / tags on update', async () => {
+    await assertFails(updateDoc(ref(aliceDb()), { isFavorite: 'yes' }));
+    await assertFails(
+      updateDoc(ref(aliceDb()), {
+        tags: Array.from({ length: 21 }, (_, i) => `t${i}`),
+      }),
+    );
+    await assertFails(updateDoc(ref(aliceDb()), { tags: [1] }));
+    await assertFails(updateDoc(ref(aliceDb()), { status: 'deleted' }));
+  });
+
+  it('keeps url, normalizedUrl, source and createdAt immutable alongside a '
+    + 'favourite / tag change', async () => {
+    const r = ref(aliceDb());
+    for (const change of [
+      { createdAt: Timestamp.fromMillis(1000) },
+      { url: 'https://other.com' },
+      { normalizedUrl: 'https://other.com' },
+      { source: 'youtube' },
+    ]) {
+      await assertFails(
+        updateDoc(r, { isFavorite: true, tags: ['x'], status: 'archived', ...change }),
+      );
+    }
+  });
+
+  it('allows a full re-save that carries favourite, tags and status', async () => {
+    const old = (await getDoc(ref(aliceDb()))).data();
+    await assertSucceeds(
+      setDoc(
+        ref(aliceDb()),
+        valid({
+          createdAt: old.createdAt,
+          isFavorite: true,
+          tags: ['a', 'b'],
+          status: 'archived',
+          updatedAt: Timestamp.now(),
+        }),
+      ),
+    );
+  });
+
+  it('allows the largest tag list on update and on a full re-save (rule '
+    + 'evaluation stays under its expression limit)', async () => {
+    const max = Array.from({ length: 20 }, (_, i) => `${i}`.padStart(40, '漢'));
+    await assertSucceeds(
+      updateDoc(ref(aliceDb()), { tags: max, isFavorite: true, updatedAt: Timestamp.now() }),
+    );
+    const old = (await getDoc(ref(aliceDb()))).data();
+    await assertSucceeds(
+      setDoc(ref(aliceDb()), valid({ createdAt: old.createdAt, tags: max, isFavorite: true })),
+    );
+    await assertFails(
+      updateDoc(ref(aliceDb()), { tags: [...max.slice(0, 19), 'a'.repeat(41)] }),
+    );
+  });
+
+  it('rejects a tag containing a line break', () =>
+    assertFails(updateDoc(ref(aliceDb()), { tags: ['a\nb'] })));
 
   it('allows full-document re-save keeping immutable fields (dedupe)', async () => {
     const snap = await getDoc(ref(aliceDb()));

@@ -1,5 +1,6 @@
 import 'package:bookmarks_data/bookmarks_data.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:bookmarks_domain/testing.dart';
 import 'package:core/core.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,6 +49,8 @@ void main() {
     },
     'FirestoreBookmarkRepository': (clock) =>
         FirestoreBookmarkRepository(_FlushedFake(), 'u1', now: clock),
+    'InMemoryBookmarkRepository': (clock) =>
+        InMemoryBookmarkRepository(now: clock),
   };
 
   for (final entry in implementations.entries) {
@@ -223,6 +226,228 @@ void main() {
 
       test('waitForPendingWrites is Ok', () async {
         expect((await repo.waitForPendingWrites()).isOk, isTrue);
+      });
+
+      group('favourite, status and tags', () {
+        final later = DateTime.utc(2026, 11, 20);
+
+        Future<Bookmark> seeded() async {
+          final b = _bm(
+            'a',
+            createdAt: t0,
+            title: 'T',
+            description: 'D',
+            status: MetadataStatus.complete,
+            attempts: 2,
+          );
+          await repo.upsert(b);
+          clock = later;
+          return b;
+        }
+
+        test('setFavorite sets and clears, bumping updatedAt only', () async {
+          final b = await seeded();
+          expect((await repo.setFavorite('a', true)).isOk, isTrue);
+          expect(
+            (await all()).single,
+            b.copyWith(isFavorite: true, updatedAt: later),
+          );
+          expect((await repo.setFavorite('a', false)).isOk, isTrue);
+          expect((await all()).single, b.copyWith(updatedAt: later));
+        });
+
+        test(
+          'setStatus archives and restores, bumping updatedAt only',
+          () async {
+            final b = await seeded();
+            expect(
+              (await repo.setStatus('a', BookmarkStatus.archived)).isOk,
+              isTrue,
+            );
+            expect(
+              (await all()).single,
+              b.copyWith(status: BookmarkStatus.archived, updatedAt: later),
+            );
+            expect(
+              (await repo.setStatus('a', BookmarkStatus.read)).isOk,
+              isTrue,
+            );
+            expect((await all()).single.status, BookmarkStatus.read);
+            expect(
+              (await repo.setStatus('a', BookmarkStatus.unread)).isOk,
+              isTrue,
+            );
+            expect((await all()).single, b.copyWith(updatedAt: later));
+          },
+        );
+
+        test('setTags stores exactly as given; empty clears', () async {
+          final b = await seeded();
+          expect((await repo.setTags('a', ['B', 'a', 'B'])).isOk, isTrue);
+          expect(
+            (await all()).single,
+            b.copyWith(tags: ['B', 'a', 'B'], updatedAt: later),
+          );
+          expect((await repo.setTags('a', const [])).isOk, isTrue);
+          expect((await all()).single, b.copyWith(updatedAt: later));
+        });
+
+        test('setTags accepts 20 tags of 40 chars, rejects 21 tags or a '
+            '41-char or empty tag with InvalidInput (before the id is looked up), and '
+            'changes nothing', () async {
+          final b = await seeded();
+          final max = [
+            for (var i = 0; i < 20; i++) '${'x' * 38}${i ~/ 10}${i % 10}',
+          ];
+          final tooMany = [...max, 'y'];
+          for (final bad in [
+            tooMany,
+            ['x' * 41],
+            ['ok', '😀' * 21],
+            ['ok', ''],
+            ['ok', 'a\nb'],
+          ]) {
+            expect(
+              (await repo.setTags('a', bad)).failureOrNull,
+              isA<InvalidInput>(),
+            );
+            expect(
+              (await repo.setTags('ghost', bad)).failureOrNull,
+              isA<InvalidInput>(),
+            );
+          }
+          expect((await all()).single, b);
+          expect((await repo.setTags('a', max)).isOk, isTrue);
+          expect((await all()).single.tags, max);
+        });
+
+        test(
+          'every setter on a missing id is NotFound and creates nothing',
+          () async {
+            await seeded();
+            expect(
+              (await repo.setFavorite('ghost', true)).failureOrNull,
+              isA<NotFound>(),
+            );
+            expect(
+              (await repo.setStatus(
+                'ghost',
+                BookmarkStatus.archived,
+              )).failureOrNull,
+              isA<NotFound>(),
+            );
+            expect(
+              (await repo.setTags('ghost', ['a'])).failureOrNull,
+              isA<NotFound>(),
+            );
+            expect((await all()).map((b) => b.id), ['a']);
+          },
+        );
+
+        test('setters on a deleted id are NotFound', () async {
+          await seeded();
+          await repo.delete('a');
+          expect(
+            (await repo.setFavorite('a', true)).failureOrNull,
+            isA<NotFound>(),
+          );
+          expect(await all(), isEmpty);
+        });
+
+        test('ordering is unaffected by the setters', () async {
+          for (var i = 0; i < 4; i++) {
+            await repo.upsert(
+              _bm('o$i', createdAt: t0.add(Duration(hours: i))),
+            );
+          }
+          clock = later;
+          await repo.setFavorite('o0', true);
+          await repo.setTags('o1', ['t']);
+          await repo.setStatus('o2', BookmarkStatus.archived);
+          expect((await all()).map((b) => b.id), ['o3', 'o2', 'o1', 'o0']);
+          expect((await repo.watchBookmarks(limit: 2).first).map((b) => b.id), [
+            'o3',
+            'o2',
+          ]);
+        });
+
+        test('concurrent setters on one and several ids all apply', () async {
+          final b = await seeded();
+          await repo.upsert(
+            _bm('z', createdAt: t0.add(const Duration(hours: 1))),
+          );
+          final results = await Future.wait([
+            repo.setFavorite('a', true),
+            repo.setTags('a', ['x', 'y']),
+            repo.setStatus('a', BookmarkStatus.archived),
+            repo.setFavorite('z', true),
+            repo.setTags('z', ['z']),
+            repo.setStatus('z', BookmarkStatus.read),
+          ]);
+          expect(results.every((r) => r.isOk), isTrue);
+          final items = {for (final i in await all()) i.id: i};
+          expect(
+            items['a'],
+            b.copyWith(
+              isFavorite: true,
+              tags: ['x', 'y'],
+              status: BookmarkStatus.archived,
+              updatedAt: later,
+            ),
+          );
+          expect(items['z']!.isFavorite, isTrue);
+          expect(items['z']!.tags, ['z']);
+          expect(items['z']!.status, BookmarkStatus.read);
+        });
+
+        test(
+          'upsert of an existing id keeps favourite, tags and status',
+          () async {
+            await seeded();
+            await repo.setFavorite('a', true);
+            await repo.setTags('a', ['keep']);
+            await repo.setStatus('a', BookmarkStatus.archived);
+            clock = DateTime.utc(2026, 12);
+            final stored = (await repo.upsert(_bm('a', createdAt: clock)))
+                .valueOrNull!;
+            for (final x in [stored, (await all()).single]) {
+              expect(x.isFavorite, isTrue);
+              expect(x.tags, ['keep']);
+              expect(x.status, BookmarkStatus.archived);
+              expect(x.createdAt, t0);
+              expect(x.title, 'T');
+              expect(x.updatedAt, clock);
+            }
+          },
+        );
+
+        test(
+          'restore brings back favourite, tags and status exactly',
+          () async {
+            final b = (await seeded()).copyWith(
+              isFavorite: true,
+              tags: ['r'],
+              status: BookmarkStatus.archived,
+            );
+            await repo.delete('a');
+            expect((await repo.restore(b)).isOk, isTrue);
+            expect((await all()).single, b);
+          },
+        );
+
+        test('watchBookmarks emits the change', () async {
+          await seeded();
+          final expectation = expectLater(
+            repo.watchBookmarks(),
+            emitsThrough(
+              predicate<List<Bookmark>>(
+                (l) => l.length == 1 && l.single.tags.contains('seen'),
+              ),
+            ),
+          );
+          await repo.setTags('a', ['seen']);
+          await expectation;
+        });
       });
     });
   }

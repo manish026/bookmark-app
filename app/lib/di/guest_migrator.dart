@@ -161,6 +161,18 @@ class _WhileSignedIn implements BookmarkRepository {
   }) => _inner.applyMetadata(id: id, patch: patch);
 
   @override
+  Future<Result<void>> setFavorite(String id, bool value) =>
+      _inner.setFavorite(id, value);
+
+  @override
+  Future<Result<void>> setStatus(String id, BookmarkStatus status) =>
+      _inner.setStatus(id, status);
+
+  @override
+  Future<Result<void>> setTags(String id, List<String> tags) =>
+      _inner.setTags(id, tags);
+
+  @override
   Future<Result<void>> delete(String id) => _inner.delete(id);
 
   @override

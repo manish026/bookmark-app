@@ -9,5 +9,6 @@ String failureMessage(Failure failure) => switch (failure) {
   NotFound() => 'That bookmark no longer exists.',
   MetadataUnavailable() => "Couldn't load details for that link.",
   Cancelled() => 'Cancelled.',
+  InvalidInput() => "That can't be saved. Check its length and try again.",
   Unknown() => 'Something went wrong. Please try again.',
 };

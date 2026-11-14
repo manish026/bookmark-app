@@ -6,7 +6,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// The document id is [Bookmark.id] and is not part of the map. The map shape
 /// is also written by the native share extensions; see FIRESTORE_SCHEMA.md.
 abstract final class BookmarkMapper {
-  /// Firestore map for [bookmark]. Null optional fields are omitted.
+  /// Firestore map for [bookmark]. Null optional fields are omitted, as are
+  /// `isFavorite` when false and `tags` when empty (writers that do not know
+  /// them, such as the share extension, then produce the same documents).
   static Map<String, Object?> toMap(Bookmark bookmark) => {
     'url': bookmark.url,
     'normalizedUrl': bookmark.normalizedUrl,
@@ -18,6 +20,8 @@ abstract final class BookmarkMapper {
     'metadataStatus': bookmark.metadataStatus.name,
     'metadataAttempts': bookmark.metadataAttempts,
     'status': bookmark.status.name,
+    if (bookmark.isFavorite) 'isFavorite': true,
+    if (bookmark.tags.isNotEmpty) 'tags': bookmark.tags,
     'createdAt': Timestamp.fromDate(bookmark.createdAt),
     'updatedAt': Timestamp.fromDate(bookmark.updatedAt),
     'savedFrom': bookmark.savedFrom.name,
@@ -27,6 +31,8 @@ abstract final class BookmarkMapper {
   /// Parses a document. Never throws: unknown enum values and wrong-typed or
   /// missing fields fall back to safe defaults so data written by a newer
   /// client cannot crash this one. Returns null only when no url is present.
+  /// A non-bool `isFavorite` reads as false, a non-list `tags` as empty, and
+  /// non-string tag elements are dropped.
   ///
   /// Missing or not-yet-resolved timestamps use [fallbackNow] (default: now).
   static Bookmark? fromMap(
@@ -61,6 +67,12 @@ abstract final class BookmarkMapper {
       createdAt: createdAt,
       updatedAt: _time(data['updatedAt']) ?? createdAt,
       savedFrom: _enum(SavedFrom.values, data['savedFrom'], SavedFrom.add),
+      isFavorite: data['isFavorite'] == true,
+      tags: [
+        if (data['tags'] case final List<Object?> tags)
+          for (final t in tags)
+            if (t is String) t,
+      ],
       schemaVersion: _int(data['schemaVersion']) ?? 1,
     );
   }

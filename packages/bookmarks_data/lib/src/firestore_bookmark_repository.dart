@@ -184,6 +184,48 @@ final class FirestoreBookmarkRepository
   }
 
   @override
+  Future<Result<void>> setFavorite(String id, bool value) =>
+      _setField(id, 'isFavorite', value ? true : FieldValue.delete());
+
+  @override
+  Future<Result<void>> setStatus(String id, BookmarkStatus status) =>
+      _setField(id, 'status', status.name);
+
+  @override
+  Future<Result<void>> setTags(String id, List<String> tags) async {
+    final invalid = checkTagLimits(tags);
+    if (invalid != null) return Result.err(invalid);
+    return _setField(
+      id,
+      'tags',
+      tags.isEmpty ? FieldValue.delete() : List<String>.of(tags),
+    );
+  }
+
+  /// Updates one field plus `updatedAt` of an existing document, local
+  /// first like every write ([_write]). A field-level update, so concurrent
+  /// setters of different fields never undo each other. A value of
+  /// `FieldValue.delete()` removes the field (false / empty are omitted).
+  Future<Result<void>> _setField(String id, String field, Object value) async {
+    try {
+      final ref = _col.doc(id);
+      // Usually cached (the list shows it); only an uncached one needs the
+      // server, as in applyMetadata.
+      final doc = await _cachedDoc(ref) ?? await _getDoc(ref);
+      if (doc == null || doc.data() == null) {
+        return const Result.err(NotFound('Bookmark not found'));
+      }
+      await _write(
+        id,
+        ref.update({field: value, 'updatedAt': Timestamp.fromDate(_now())}),
+      );
+      return const Result.ok(null);
+    } on Object catch (e) {
+      return Result.err(mapFirestoreError(e));
+    }
+  }
+
+  @override
   Future<Result<void>> delete(String id) async {
     try {
       await _write(id, _col.doc(id).delete(), isDelete: true);

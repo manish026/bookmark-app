@@ -127,7 +127,9 @@ Bookmark fields:
 | `imageUrl` | string? | from metadata (hotlinked, not stored) |
 | `siteName` | string? | from metadata |
 | `metadataStatus` | string | `pending`, `complete`, `partial`, `failed` |
-| `status` | string | `unread` (default). Reserved for later `read`/`archived`. |
+| `status` | string | `unread` (default), `read`, `archived`. Archive sets `archived`; restoring from the archive sets `unread`. |
+| `isFavorite` | bool? | optional; written only when true (clearing removes the field) |
+| `tags` | list<string>? | optional; at most 20 normalised tags of 1..40 characters; written only when non-empty |
 | `createdAt` | timestamp | server timestamp |
 | `updatedAt` | timestamp | server timestamp |
 | `savedFrom` | string | `share`, `add`, platform tag, for diagnostics |
@@ -135,7 +137,11 @@ Bookmark fields:
 
 Dedupe: document id = SHA-256 of `normalizedUrl`, so saving the same link twice updates one document instead of creating a duplicate. Saving a duplicate does not reset `createdAt`.
 
-Room for later features without migration: `status`, `schemaVersion`, and per-user documents leave space for `remindAt`, `tags`, `readAt`.
+Saving a duplicate also keeps `isFavorite`, `tags` and `status`.
+
+Room for later features without migration: `status`, `schemaVersion`, and per-user documents leave space for `remindAt`, `readAt`. `isFavorite` and `tags` were added this way: optional, additive fields read tolerantly (missing or wrong-typed values become false / empty), so `schemaVersion` stays 1 and older documents and the share extension's writes (which never include them) stay valid.
+
+Views and filters (Library = not archived, Unread, Favourites = favourite and not archived, Archive), source and tag filters, text search (every whitespace-separated term must appear, case-insensitively, in title, description, site name, url or a tag) and sort (by `createdAt`, ties by id) are pure functions in `bookmarks_domain` (`BookmarkFilter`, `tagCounts`, `unreadCount`, `sourcesPresent`) applied to the loaded list; they need no Firestore query or index. Tags are normalised by `TagNormalizer` (trim, strip one leading `#`, commas to spaces, collapse whitespace, lowercase; empty or over 40 UTF-16 code units dropped; deduped, at most 20).
 
 Scale notes: the per-user subcollection keeps writes spread across documents with no hot spots. Reads are paged. The list query is `orderBy(createdAt, desc).limit(page)` with a cursor, which needs only the default single-field index.
 
@@ -206,6 +212,8 @@ match /users/{uid}/bookmarks/{id} {
 ```
 
 Everything else is denied. Rules are in `firebase/firestore.rules` and covered by emulator-based tests run in CI.
+
+As built: create and update share one validator (known keys only; required keys present; `url` and `normalizedUrl` up to 2048 characters with an http(s) scheme; enum fields in their sets, `status` in `unread`/`read`/`archived`; optional strings bounded; timestamps typed). Optional `isFavorite` must be a bool and optional `tags` a list of at most 20 strings of 1..40 characters without line breaks; the rules language has no loops, so each of the 20 positions is checked explicitly (cheap enough to stay under the 1000-expression evaluation limit, which a size/length check per element did not). Clients are never looser: the app counts UTF-16 code units and its repositories refuse more than 20 tags or an empty, over-40 or line-break tag with `InvalidInput`. On update `createdAt`, `url`, `normalizedUrl` and `source` are immutable; `isFavorite`, `tags`, `status`, the metadata fields and `updatedAt` may change.
 
 ### 6.8 State, errors, UI structure
 
@@ -303,4 +311,5 @@ Written after implementation and an independent review. Where this section and a
 - **Metadata safety (6.5).** In addition to the host-literal checks, every fetch hop resolves the host name and refuses any private/loopback/link-local/reserved answer, then connects to the verified address. Thumbnail URLs are checked before storing and before rendering. Web does not fetch metadata.
 - **Dev-only emulator sign-in.** With `USE_EMULATOR=true`, "Continue with Google" uses a fake Google token accepted only by the Firebase Auth emulator (`app/lib/dev/emulator_google_gateway.dart`). Debug Android builds allow cleartext HTTP to reach the emulators; release builds do not.
 - **Cache clearing on sign-out (6.3).** Only a deliberate, confirmed sign-out clears Firestore's local cache, and unsent writes are first copied into the uid-tagged pending queue so they are never lost. Auth-error or revoked-token sign-outs keep the cache and mark the account; while another account is marked, no sign-out clears the cache (both accounts' data stay cached until the marked one returns). Unconfirmed deletes are recorded and replayed at the next sign-in; offline title/description edits are re-derived by enrichment. The signed-in scope is torn down before the clear, and a failed clear is logged and retried once.
+- **Favourites, tags and archive (6.2, 6.7).** `Bookmark` has `isFavorite` and `tags`; `BookmarkRepository` has `setFavorite`, `setStatus` and `setTags` (use cases `SetFavorite`, `SetBookmarkStatus`, `SetTags`, the last one normalising with `TagNormalizer`). They are local-first like every write, change one field plus `updatedAt` (Firestore: a field-level update, so concurrent changes never undo each other; clearing deletes the field), keep `createdAt` and everything else, and return `NotFound` for a missing id. A re-save (dedupe) keeps all three. Guest migration creates new account documents with the guest copy's favourite, tags and status; an existing account document keeps its own (only `updatedAt` is bumped). An offline favourite, tag or status change is counted among the unsynced changes at sign-out, but like an offline title edit it is not exported: the pending queue carries only the URL, so if the user confirms the sign-out that change is lost (the bookmark itself is re-saved). Filtering, search, tag counts and sort run in memory over the loaded list (`BookmarkFilter`), so they cover only what the list has loaded so far.
 - **Not verified in this environment:** real Google sign-in, the iOS/macOS share sheet on a device or simulator, the web build in a browser, and the CI workflow on GitHub.

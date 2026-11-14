@@ -51,6 +51,15 @@ final class _FailingAfter implements BookmarkRepository {
     required MetadataPatch patch,
   }) => inner.applyMetadata(id: id, patch: patch);
   @override
+  Future<Result<void>> setFavorite(String id, bool value) =>
+      inner.setFavorite(id, value);
+  @override
+  Future<Result<void>> setStatus(String id, BookmarkStatus status) =>
+      inner.setStatus(id, status);
+  @override
+  Future<Result<void>> setTags(String id, List<String> tags) =>
+      inner.setTags(id, tags);
+  @override
   Future<Result<void>> delete(String id) => inner.delete(id);
   @override
   Future<Result<void>> restore(Bookmark bookmark) => inner.restore(bookmark);
@@ -129,6 +138,35 @@ void main() {
     expect(items['a']!.createdAt, DateTime.utc(2026, 1, 1));
     expect(items['a']!.title, 'Remote title');
     expect(items['a']!.metadataStatus, MetadataStatus.complete);
+    expect(await ids(local), isEmpty);
+  });
+
+  test('new remote docs carry favourite, tags and status; an existing '
+      'remote doc keeps its own (only updatedAt is bumped)', () async {
+    await remote.upsert(_bm('a', createdAt: DateTime.utc(2026, 1, 1)));
+    await remote.setTags('a', ['remote']);
+    await local.upsert(_bm('a', createdAt: t0));
+    await local.upsert(_bm('n', createdAt: t0));
+    for (final id in ['a', 'n']) {
+      await local.setFavorite(id, true);
+      await local.setTags(id, ['work', 'read later']);
+      await local.setStatus(id, BookmarkStatus.archived);
+    }
+    final r = await MigrateGuestBookmarks(local: local, remote: remote)();
+    expect(r.valueOrNull, 2);
+    final items = {for (final b in await ids(remote)) b.id: b};
+    expect(items['n']!.isFavorite, isTrue);
+    expect(items['n']!.tags, ['work', 'read later']);
+    expect(items['n']!.status, BookmarkStatus.archived);
+    expect(items['n']!.createdAt, t0);
+    final doc = (await fake.doc('users/u1/bookmarks/n').get()).data()!;
+    expect(doc['isFavorite'], isTrue);
+    expect(doc['tags'], ['work', 'read later']);
+    expect(doc['status'], 'archived');
+    expect(items['a']!.isFavorite, isFalse);
+    expect(items['a']!.tags, ['remote']);
+    expect(items['a']!.status, BookmarkStatus.unread);
+    expect(items['a']!.createdAt, DateTime.utc(2026, 1, 1));
     expect(await ids(local), isEmpty);
   });
 

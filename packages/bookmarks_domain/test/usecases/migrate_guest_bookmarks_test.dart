@@ -106,6 +106,33 @@ void main() {
     },
   );
 
+  test('new remote items carry favourite, tags and status', () async {
+    final a = bookmark('https://a.com/').copyWith(
+      isFavorite: true,
+      tags: ['work', 'read later'],
+      status: BookmarkStatus.archived,
+    );
+    await local.upsert(a);
+    expect((await make()()).valueOrNull, 1);
+    expect(remote.snapshot.single, a);
+  });
+
+  test('an existing remote item keeps its own favourite, tags and status '
+      '(only updatedAt is bumped)', () async {
+    final remoteA = bookmark('https://a.com/').copyWith(tags: ['remote']);
+    await remote.upsert(remoteA);
+    final later = t0.add(const Duration(days: 1));
+    await local.upsert(
+      bookmark('https://a.com/', createdAt: later).copyWith(
+        isFavorite: true,
+        tags: ['local'],
+        status: BookmarkStatus.archived,
+      ),
+    );
+    expect((await make()()).valueOrNull, 1);
+    expect(remote.snapshot.single, remoteA.copyWith(updatedAt: later));
+  });
+
   test('empty local is Ok(0) and still flushes', () async {
     expect((await make()()).valueOrNull, 0);
     remote.waitForPendingWritesFailure = const Offline();

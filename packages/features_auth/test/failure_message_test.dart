@@ -16,6 +16,7 @@ void main() {
         PermissionDenied(),
         NotFound(),
         InvalidUrl(),
+        InvalidInput(),
         MetadataUnavailable(),
         Unknown('boom'),
       ]) {

@@ -5,30 +5,13 @@ import 'package:bookmark_app/di/guest_migrator.dart';
 import 'package:bookmark_app/di/session_host.dart';
 import 'package:bookmark_app/share/share_coordinator.dart';
 import 'package:bookmark_app/share/share_router.dart';
+import 'package:bookmark_app/theme/app_theme.dart';
 import 'package:features_auth/features_auth.dart' show authRepositoryProvider;
 import 'package:features_bookmarks/features_bookmarks.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// App theme: Material 3 from one seed colour.
-abstract final class AppTheme {
-  static const _seed = Color(0xFF3F51B5);
-
-  /// Light theme.
-  static ThemeData light() => ThemeData(
-    useMaterial3: true,
-    colorScheme: ColorScheme.fromSeed(seedColor: _seed),
-  );
-
-  /// Dark theme.
-  static ThemeData dark() => ThemeData(
-    useMaterial3: true,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: _seed,
-      brightness: Brightness.dark,
-    ),
-  );
-}
+export 'package:bookmark_app/theme/app_theme.dart' show AppTheme;
 
 /// The root widget. Everything external comes in through [deps].
 ///

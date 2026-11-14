@@ -23,6 +23,11 @@ final class GuestMigrationResult {
 /// Uploads every guest bookmark to the account, then clears the uploaded
 /// ones from the guest store.
 ///
+/// A bookmark the account does not have yet is created with every field of
+/// the guest copy (favourite, tags and status included). One the account
+/// already has is left as it is (only `updatedAt` is bumped): the guest
+/// copy's favourite, tags and status are not merged into it.
+///
 /// Bookmarks go up in batches of [batchSize]. After each batch the remote
 /// writes are confirmed and only then are that batch's local copies
 /// deleted, so a run that stops part-way leaves only unconfirmed items in

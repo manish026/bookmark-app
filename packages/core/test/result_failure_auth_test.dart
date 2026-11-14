@@ -71,6 +71,7 @@ void main() {
         NotFound(),
         MetadataUnavailable(),
         Cancelled(),
+        InvalidInput(),
         Unknown(),
       ];
       expect(all.toSet().length, all.length);

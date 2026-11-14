@@ -192,6 +192,33 @@ final class LocalBookmarkRepository implements BookmarkRepository {
   });
 
   @override
+  Future<Result<void>> setFavorite(String id, bool value) =>
+      _set(id, (b) => b.copyWith(isFavorite: value));
+
+  @override
+  Future<Result<void>> setStatus(String id, BookmarkStatus status) =>
+      _set(id, (b) => b.copyWith(status: status));
+
+  @override
+  Future<Result<void>> setTags(String id, List<String> tags) async {
+    final invalid = checkTagLimits(tags);
+    if (invalid != null) return Result.err(invalid);
+    return _set(id, (b) => b.copyWith(tags: tags));
+  }
+
+  /// Read-modify-write of one bookmark on the fresh state, bumping
+  /// `updatedAt` only.
+  Future<Result<void>> _set(String id, Bookmark Function(Bookmark) change) =>
+      _mutate<void>((items) {
+        final existing = items[id];
+        if (existing == null) {
+          return const Result.err(NotFound('Bookmark not found'));
+        }
+        items[id] = change(existing).copyWith(updatedAt: _now());
+        return const Result.ok(null);
+      });
+
+  @override
   Future<Result<void>> delete(String id) => _mutate<void>((items) {
     items.remove(id);
     return const Result.ok(null);

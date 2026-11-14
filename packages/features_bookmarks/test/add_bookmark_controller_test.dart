@@ -66,6 +66,7 @@ void main() {
       NotFound(),
       MetadataUnavailable(),
       Cancelled(),
+      InvalidInput(),
       Unknown(),
     ]) {
       expect(failureMessage(f), isNotEmpty);

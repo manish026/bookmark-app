@@ -3,7 +3,10 @@
 Project id is `demo-bookmark` (a `demo-` project: no login, no real Firebase project touched).
 
 Rules: `users/{uid}/bookmarks/{id}` only, owner-only, validated writes (see `firestore.rules`).
-Everything else is denied.
+Everything else is denied. Optional `isFavorite` (bool) and `tags` (list of at most 20 strings
+of 1..40 characters, no line breaks, each position checked explicitly because the rules language
+has no loops) are accepted on create and update; `createdAt`, `url`, `normalizedUrl` and
+`source` stay immutable.
 
 The emulators need Java 21 or newer (Firebase CLI 15.x). The scripts in `tool/` use the
 `firebase` CLI from `PATH`, else `firebase-tools@$FIREBASE_TOOLS_VERSION` (pinned in

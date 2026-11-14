@@ -46,14 +46,27 @@ class SignInSheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Keep your links safe', style: theme.textTheme.titleLarge),
+            Text('Keep your links safe', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 16),
             for (final (icon, text) in _bullets)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(
                   children: [
-                    Icon(icon, color: scheme.primary),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Icon(
+                          icon,
+                          size: 20,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Text(text, style: theme.textTheme.bodyLarge),

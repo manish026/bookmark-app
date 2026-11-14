@@ -24,6 +24,24 @@ abstract interface class BookmarkRepository {
     required MetadataPatch patch,
   });
 
+  /// Sets [Bookmark.isFavorite]. Like every write here it is local-first
+  /// (never waits on the server), bumps `updatedAt` only and keeps
+  /// `createdAt` and every other field. [NotFound] if [id] does not exist.
+  Future<Result<void>> setFavorite(String id, bool value);
+
+  /// Sets [Bookmark.status] (archive = [BookmarkStatus.archived], restore
+  /// from the archive = [BookmarkStatus.unread]). Same semantics as
+  /// [setFavorite].
+  Future<Result<void>> setStatus(String id, BookmarkStatus status);
+
+  /// Replaces [Bookmark.tags] with [tags] exactly as given (normalising is
+  /// the `SetTags` use case's job); an empty list clears them. Same
+  /// semantics as [setFavorite]. As a defence, more than
+  /// [maxTagsPerBookmark] tags, an empty tag or a tag longer than
+  /// [maxTagLength] UTF-16 code units is [InvalidInput], checked before the
+  /// id is looked up.
+  Future<Result<void>> setTags(String id, List<String> tags);
+
   /// Deletes by id. Deleting a missing id is a success.
   Future<Result<void>> delete(String id);
 
@@ -48,6 +66,30 @@ abstract interface class BookmarkRepository {
     int maxAttempts = 3,
     int limit = 10,
   });
+}
+
+/// Most tags one bookmark may carry (also enforced by the security rules).
+const maxTagsPerBookmark = 20;
+
+/// Longest tag, in UTF-16 code units.
+const maxTagLength = 40;
+
+/// The repositories' defensive check for [BookmarkRepository.setTags]:
+/// [InvalidInput] when [tags] has more than [maxTagsPerBookmark] entries or
+/// an empty one, one over [maxTagLength] or one with a line break, else null. The security rules
+/// enforce the same (counting characters, so never stricter than this).
+InvalidInput? checkTagLimits(List<String> tags) {
+  if (tags.length > maxTagsPerBookmark) {
+    return const InvalidInput('More than $maxTagsPerBookmark tags');
+  }
+  for (final t in tags) {
+    if (t.isEmpty || t.length > maxTagLength || t.contains('\n')) {
+      return const InvalidInput(
+        'Tag empty, over $maxTagLength characters or with a line break',
+      );
+    }
+  }
+  return null;
 }
 
 /// Fields written by enrichment.

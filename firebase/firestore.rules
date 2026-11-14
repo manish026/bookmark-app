@@ -8,11 +8,54 @@ service cloud.firestore {
         || (d[field] is string && d[field].size() <= max);
     }
 
+    // Element i of a tag list (if present) is a non-empty string of at most
+    // 40 characters. `||` short-circuits, so a shorter list is never indexed
+    // out of range.
+    function tagOk(tags, i) {
+      return tags.size() <= i
+        || (tags[i] is string && tags[i].matches('.{1,40}'));
+    }
+
+    // Optional user tags: absent, or a list of at most 20 strings of 1..40
+    // characters each. The rules language has no loops, so every one of
+    // the 20 allowed positions is checked explicitly. Clients normalise
+    // (TagNormalizer) and also enforce 20 tags of at most 40 UTF-16 code
+    // units (repositories return InvalidInput), which is never looser.
+    function validTags(d) {
+      return !('tags' in d) || validTagList(d.tags);
+    }
+
+    function validTagList(tags) {
+      return tags is list
+            && tags.size() <= 20
+            && tagOk(tags, 0)
+            && tagOk(tags, 1)
+            && tagOk(tags, 2)
+            && tagOk(tags, 3)
+            && tagOk(tags, 4)
+            && tagOk(tags, 5)
+            && tagOk(tags, 6)
+            && tagOk(tags, 7)
+            && tagOk(tags, 8)
+            && tagOk(tags, 9)
+            && tagOk(tags, 10)
+            && tagOk(tags, 11)
+            && tagOk(tags, 12)
+            && tagOk(tags, 13)
+            && tagOk(tags, 14)
+            && tagOk(tags, 15)
+            && tagOk(tags, 16)
+            && tagOk(tags, 17)
+            && tagOk(tags, 18)
+            && tagOk(tags, 19);
+    }
+
     function validBookmark(d, id) {
       return d.keys().hasOnly([
           'id', 'url', 'normalizedUrl', 'source', 'title', 'description',
           'imageUrl', 'siteName', 'metadataStatus', 'metadataAttempts',
-          'status', 'createdAt', 'updatedAt', 'savedFrom', 'schemaVersion'
+          'status', 'createdAt', 'updatedAt', 'savedFrom', 'schemaVersion',
+          'isFavorite', 'tags'
         ])
         && d.keys().hasAll([
           'url', 'normalizedUrl', 'source', 'metadataStatus', 'status',
@@ -26,6 +69,8 @@ service cloud.firestore {
         && d.source in ['youtube', 'reddit', 'instagram', 'substack', 'x', 'web']
         && d.metadataStatus in ['pending', 'complete', 'partial', 'failed']
         && d.status in ['unread', 'read', 'archived']
+        && (!('isFavorite' in d) || d.isFavorite is bool)
+        && validTags(d)
         && d.savedFrom in ['share', 'add']
         && d.schemaVersion is int && d.schemaVersion >= 1
         && (!('metadataAttempts' in d)
@@ -52,6 +97,8 @@ service cloud.firestore {
       allow create: if isOwner() && validId()
         && validBookmark(request.resource.data, id);
 
+      // isFavorite, tags, status, metadata fields and updatedAt may change;
+      // createdAt, url, normalizedUrl and source may not.
       allow update: if isOwner() && validId()
         && validBookmark(request.resource.data, id)
         && request.resource.data.createdAt == resource.data.createdAt

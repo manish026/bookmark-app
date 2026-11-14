@@ -64,10 +64,37 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  assets:
+    - assets/fonts/OFL-Newsreader.txt
+    - assets/fonts/OFL-RobotoFlex.txt
+
+  # Bundled variable fonts (SIL OFL); no network is needed at runtime. The
+  # weight axis is driven by FontWeight / FontVariation.
+  fonts:
+    - family: Newsreader
+      fonts:
+        - asset: assets/fonts/Newsreader.ttf
+          weight: 400
+        - asset: assets/fonts/Newsreader.ttf
+          weight: 500
+        - asset: assets/fonts/Newsreader.ttf
+          weight: 600
+        - asset: assets/fonts/Newsreader-Italic.ttf
+          style: italic
+          weight: 400
+        - asset: assets/fonts/Newsreader-Italic.ttf
+          style: italic
+          weight: 600
+    - family: RobotoFlex
+      fonts:
+        - asset: assets/fonts/RobotoFlex.ttf
+          weight: 400
+        - asset: assets/fonts/RobotoFlex.ttf
+          weight: 500
+        - asset: assets/fonts/RobotoFlex.ttf
+          weight: 600
+        - asset: assets/fonts/RobotoFlex.ttf
+          weight: 700
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

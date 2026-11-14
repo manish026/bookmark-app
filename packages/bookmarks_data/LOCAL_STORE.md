@@ -8,6 +8,8 @@ interface as `FirestoreBookmarkRepository`.
 - One SharedPreferences string, key `guest_bookmarks_v1` (configurable).
 - Value: JSON list of objects. Fields are the `BookmarkMapper` map plus `id`,
   with `createdAt`/`updatedAt` as ISO-8601 UTC strings and enums by name.
+  `isFavorite` (true only; omitted when false) and `tags` (list of strings;
+  omitted when empty) follow the same rules as in Firestore.
 - Parsing reuses `BookmarkMapper.fromMap`: unknown enum values and wrong types
   fall back to defaults, entries without an id or url are skipped, and a blob
   that is not valid JSON is treated as empty (the next write replaces it).
@@ -23,13 +25,21 @@ interface as `FirestoreBookmarkRepository`.
 - Order is `createdAt` descending, then id. `fetchPage` cursors are integer
   offsets; any other cursor type is `Unknown`.
 - Semantics match Firestore: `upsert` on an existing id keeps `createdAt` and
-  filled fields and only bumps `updatedAt`; `applyMetadata` fills nulls only;
+  filled fields (including `isFavorite`, `tags`, `status`) and only bumps
+  `updatedAt`; `applyMetadata` fills nulls only; `setFavorite` / `setStatus`
+  / `setTags` are read-modify-writes on the fresh state that change that one
+  field plus `updatedAt` (`NotFound` for a missing id; `setTags` with more
+  than 20 tags or an empty, over-40-character or line-break tag is
+  `InvalidInput`);
   deleting a missing id is Ok. `waitForPendingWrites` is immediately Ok.
 
 ## Migration (`MigrateGuestBookmarks`)
 1. Page through every local bookmark (follow `nextCursor` until null).
 2. `remote.upsert` each one. Deterministic ids dedupe; an existing remote item
-   keeps its `createdAt` and fields, a new one keeps its local `createdAt`.
+   keeps its `createdAt` and fields (including its own `isFavorite`, `tags`
+   and `status`: the guest copy's values are NOT merged in, only `updatedAt`
+   is bumped), a new one keeps its local `createdAt`, `isFavorite`, `tags`
+   and `status`.
 3. `remote.waitForPendingWrites()`.
 4. Only if steps 2 and 3 fully succeeded, delete the migrated ids locally.
 Any failure returns the `Failure` and deletes nothing, so a later retry is safe.

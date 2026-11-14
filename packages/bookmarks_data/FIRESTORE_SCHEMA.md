@@ -21,7 +21,9 @@ stored as a field.
 | `siteName` | string | no | omit when unknown |
 | `metadataStatus` | string | yes | `pending`, `complete`, `partial`, `failed`. Extension writes `pending` |
 | `metadataAttempts` | integer | yes | starts at `0` |
-| `status` | string | yes | `unread` (extension writes `unread`), reserved `read`, `archived` |
+| `status` | string | yes | `unread` (extension writes `unread`), `read`, `archived`. Mutable |
+| `isFavorite` | boolean | no | `true` when favourite; OMIT when false (clearing deletes the field). Extension never writes it |
+| `tags` | array of string | no | at most 20 tags, each 1..40 chars, normalised by the app (`TagNormalizer`: trimmed, one leading `#` stripped, commas to spaces, whitespace collapsed, lowercase). OMIT when empty (clearing deletes the field). Extension never writes it |
 | `createdAt` | timestamp | yes | first save time; REST: `timestampValue` (RFC 3339 UTC) |
 | `updatedAt` | timestamp | yes | last change; extension sets equal to `createdAt` |
 | `savedFrom` | string | yes | `share` (extension), `add` |
@@ -48,12 +50,29 @@ REST example (`PATCH .../documents/users/{uid}/bookmarks/{id}`), integers are
 Dedupe rule for writers: if the document already exists, do NOT overwrite it.
 Use a `currentDocument.exists=false` precondition on create (HTTP 409/412
 means it already exists: treat as success). The Dart client bumps only
-`updatedAt` on re-save.
+`updatedAt` on re-save, so a re-save never resets `isFavorite`, `tags` or
+`status`.
+
+Favourite, status and tag changes (`setFavorite`, `setStatus`, `setTags`)
+are field-level `update`s of that one field plus `updatedAt` (concurrent
+changes of different fields never undo each other). They are local-first
+like every write: they go through the same late-rejection tracking
+(`rejectedAmong`) and, while unsent, count as unsynced (`hasPendingWrites`).
+
+Security rules accept `isFavorite` only as a bool and `tags` only as a list
+of at most 20 strings of 1..40 characters without line breaks (each of the
+20 positions is checked explicitly; the rules language has no loops). The
+rules count characters, the app counts UTF-16 code units, so the app is
+never looser. `status` must be `unread`, `read` or `archived`. On update,
+`createdAt`, `url`, `normalizedUrl` and `source` are immutable; everything
+else may change.
 
 ### Reader tolerance (Dart)
 
 Unknown enum strings fall back to `source=web`, `metadataStatus=pending`,
-`status=unread`, `savedFrom=add`. Missing optional fields, wrong-typed fields
+`status=unread`, `savedFrom=add`. A missing or non-bool `isFavorite` reads as
+false; a missing or non-list `tags` reads as empty and non-string elements
+are dropped. Missing optional fields, wrong-typed fields
 and unknown extra fields are ignored. A document without `url` and
 `normalizedUrl` is skipped. Missing timestamps fall back to the read time.
 
@@ -62,6 +81,9 @@ and unknown extra fields are ignored. A document without `url` and
 - List: `orderBy createdAt desc` (+ `startAfterDocument`), `limit`.
 - Enrichment backlog: `where metadataStatus == "pending"` (the attempts cap is
   applied client-side to avoid a composite index).
+- Views (library, unread, favourites, archive), source and tag filters,
+  search and sort are applied in memory by `BookmarkFilter` over the loaded
+  list; no extra queries or indexes.
 
 ## Native inbox channel (iOS/macOS)
 
