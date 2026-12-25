@@ -1,18 +1,24 @@
-# Summary Worker
+# Lesson Worker
 
 A small Cloudflare Worker (free plan) between the app and Sarvam. It holds the
 Sarvam key, so the key is never in the app.
 
-`POST /summarize` with `{"title": "…", "text": "…"}` returns
+`POST /lesson` with `{"title": "…", "text": "…", "lang": "en"}` (or `"hi"`)
+explains the page in simple words, as parts to be spoken one by one:
 
 ```json
-{"summary": {"en": "…", "hi": "…"}, "tags": ["ai", "agents"]}
+{"parts": [{"text": "…", "sig": "…"}], "tags": ["ai", "agents"], "source": null}
 ```
 
-For a YouTube video send `{"title": "…", "video": "<11-character id>"}`: Google's
-Gemini writes notes from the transcript, and Sarvam summarises them. 422
-`no_transcript` means the video has no speech or cannot be read. Google gets only
-the public video address.
+For a YouTube video send `"video": "<11-character id>"` instead of `text`: Google's
+Gemini writes notes from the transcript, Sarvam teaches from them, and `source`
+holds the notes. 422 `no_transcript` means the video has no speech or cannot be
+read. Google gets only the public video address.
+
+`POST /speak` with a part's `text` and `sig` and the `lang` returns it as MP3. It
+speaks only parts this Worker signed (403 `bad_signature` otherwise), so nobody can
+use it as a free voice service. The signature is made with the Sarvam key: after a
+new key, the app writes unfinished lessons again.
 
 `POST /digest` with `{"links": [{"title": "…", "text": "…"}]}` (at most 40)
 groups them by topic in one model call. `links` are positions in the request:
@@ -28,7 +34,7 @@ Errors are `{"error": "<code>"}`: 400 `bad_request`, 413 `too_large`,
 
 ## Limits and privacy
 
-- The endpoint needs no sign-in, because guests get summaries too. Anyone who
+- The endpoint needs no sign-in, because guests get lessons too. Anyone who
   finds the URL can call it, so the daily limits in `wrangler.toml` are what
   protect the Sarvam credits: `DAILY_TOTAL` for everyone, `DAILY_PER_CLIENT`
   for one network address (kept only as a hash). They reset at 00:00 UTC.
@@ -56,4 +62,4 @@ cd ../app
 flutter build apk --release --dart-define=SUMMARY_API_URL=https://bookmark-ai.<you>.workers.dev
 ```
 
-Without `SUMMARY_API_URL` the app works as before, with no summaries.
+Without `SUMMARY_API_URL` the app works as before, with no lessons.

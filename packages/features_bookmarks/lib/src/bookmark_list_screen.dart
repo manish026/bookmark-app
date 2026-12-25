@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:bookmarks_domain/bookmarks_domain.dart';
@@ -7,12 +9,12 @@ import 'package:features_bookmarks/src/bookmark_card.dart';
 import 'package:features_bookmarks/src/browse_providers.dart';
 import 'package:features_bookmarks/src/clipboard_reader.dart';
 import 'package:features_bookmarks/src/failure_message.dart';
+import 'package:features_bookmarks/src/lesson/lesson_screen.dart';
 import 'package:features_bookmarks/src/library_header.dart';
 import 'package:features_bookmarks/src/library_sections.dart';
 import 'package:features_bookmarks/src/link_actions.dart';
 import 'package:features_bookmarks/src/providers.dart';
 import 'package:features_bookmarks/src/sign_in_prompt_host.dart';
-import 'package:features_bookmarks/src/summary_sheet.dart';
 import 'package:features_bookmarks/src/tag_editor_sheet.dart';
 import 'package:features_bookmarks/src/theme/bookmark_palette.dart';
 import 'package:features_bookmarks/src/theme/bookmark_text.dart';
@@ -125,6 +127,7 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
       _message(failureMessage(failure));
       return;
     }
+    unawaited(ref.read(lessonsProvider)?.store.delete(b.id));
     final palette = BookmarkPalette.of(context);
     final title = b.title?.trim().isNotEmpty ?? false
         ? b.title!
@@ -169,8 +172,8 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
         await _open(b);
       case CardAction.editTags:
         await TagEditorSheet.show(context, b);
-      case CardAction.summarize:
-        await SummarySheet.show(context, b);
+      case CardAction.learn:
+        await LessonScreen.show(context, b);
       case CardAction.copyLink:
         await ref.read(clipboardWriterProvider).writeText(b.normalizedUrl);
         if (mounted) _message('Link copied');
@@ -348,7 +351,7 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
                   bookmark: b,
                   now: now,
                   accentSubtitle: index == 0,
-                  canSummarize: ref.watch(summarizeBookmarkProvider) != null,
+                  canLearn: ref.watch(lessonsProvider) != null,
                   onTap: () => _open(b),
                   onAction: (action) => _onCardAction(b, action),
                 ),

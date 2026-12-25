@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'dart:typed_data';
+
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
 
@@ -449,18 +451,127 @@ class FakeMetadataFetcher implements MetadataFetcher {
   }
 }
 
-/// [LinkSummarizer] with a settable result.
-class FakeLinkSummarizer implements LinkSummarizer {
-  /// Result of every call.
-  Result<LinkSummary> fallback = const Result.err(Offline('not scripted'));
+/// [LessonService] with settable results.
+class FakeLessonService implements LessonService {
+  /// Result of [write]; null writes three parts in the asked language.
+  Result<Lesson>? written;
 
-  /// Every bookmark summarised, in order.
-  final calls = <Bookmark>[];
+  /// Result of [speak]; null speaks one byte.
+  Result<Uint8List>? spoken;
+
+  /// While set, [speak] waits for it.
+  Completer<void>? speechGate;
+
+  /// Languages asked for, in order.
+  final writes = <LessonLanguage>[];
+
+  /// Texts spoken, in order.
+  final speaks = <String>[];
 
   @override
-  Future<Result<LinkSummary>> summarize(Bookmark bookmark) async {
-    calls.add(bookmark);
-    return fallback;
+  Future<Result<Lesson>> write(
+    Bookmark bookmark,
+    LessonLanguage language,
+  ) async {
+    writes.add(language);
+    return written ??
+        Result.ok(
+          Lesson(
+            language: language,
+            parts: [
+              for (final n in ['one', 'two', 'three', 'four'])
+                LessonPart(text: '${language.name} $n', signature: 's'),
+            ],
+            tags: const ['AI'],
+          ),
+        );
+  }
+
+  @override
+  Future<Result<Uint8List>> speak(
+    LessonPart part,
+    LessonLanguage language,
+  ) async {
+    speaks.add(part.text);
+    await speechGate?.future;
+    return spoken ?? Result.ok(Uint8List(1));
+  }
+}
+
+/// [LessonStore] in memory; the path of speech is `id/language/part`.
+class InMemoryLessonStore implements LessonStore {
+  /// Lessons by `id/language`.
+  final lessons = <String, Lesson>{};
+
+  /// Paths of stored speech.
+  final audioPaths = <String>{};
+
+  /// Places by `id/language`.
+  final places = <String, LessonPlace>{};
+
+  /// The chosen language.
+  LessonLanguage? chosen;
+
+  String _key(String id, LessonLanguage language) => '$id/${language.name}';
+
+  @override
+  Future<Lesson?> lesson(String bookmarkId, LessonLanguage language) async =>
+      lessons[_key(bookmarkId, language)];
+
+  @override
+  Future<void> saveLesson(String bookmarkId, Lesson lesson) async {
+    final key = _key(bookmarkId, lesson.language);
+    lessons[key] = lesson;
+    audioPaths.removeWhere((p) => p.startsWith('$key/'));
+  }
+
+  @override
+  Future<String?> audio(
+    String bookmarkId,
+    LessonLanguage language,
+    int part,
+  ) async {
+    final path = '${_key(bookmarkId, language)}/$part';
+    return audioPaths.contains(path) ? path : null;
+  }
+
+  @override
+  Future<String> saveAudio(
+    String bookmarkId,
+    LessonLanguage language,
+    int part,
+    Uint8List bytes,
+  ) async {
+    final path = '${_key(bookmarkId, language)}/$part';
+    audioPaths.add(path);
+    return path;
+  }
+
+  @override
+  Future<LessonPlace?> place(
+    String bookmarkId,
+    LessonLanguage language,
+  ) async => places[_key(bookmarkId, language)];
+
+  @override
+  Future<void> savePlace(
+    String bookmarkId,
+    LessonLanguage language,
+    LessonPlace place,
+  ) async => places[_key(bookmarkId, language)] = place;
+
+  @override
+  Future<LessonLanguage?> language() async => chosen;
+
+  @override
+  Future<void> saveLanguage(LessonLanguage language) async => chosen = language;
+
+  @override
+  Future<void> delete(String bookmarkId) async {
+    bool mine(String key) => key.startsWith('$bookmarkId/');
+    lessons.removeWhere((k, _) => mine(k));
+    places.removeWhere((k, _) => mine(k));
+    audioPaths.removeWhere(mine);
   }
 }
 

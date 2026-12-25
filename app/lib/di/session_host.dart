@@ -164,7 +164,7 @@ Future<void> _requestSignIn(BuildContext context) async {
 /// Seams shared by the guest and the signed-in scope.
 List<Override> _commonOverrides(AppDependencies deps) => [
   metadataFetcherProvider.overrideWithValue(deps.metadataFetcher),
-  linkSummarizerProvider.overrideWithValue(deps.linkSummarizer),
+  lessonsProvider.overrideWithValue(deps.lessons),
   pendingQueueProvider.overrideWithValue(deps.pendingQueue),
   enrichmentEnabledProvider.overrideWithValue(deps.enrichmentEnabled),
   promptStateStoreProvider.overrideWithValue(deps.promptStateStore),

@@ -6,10 +6,11 @@ compatibility_date = "2026-06-01"
 [vars]
 SARVAM_MODEL = "sarvam-105b"
 # Reads YouTube transcripts; the next one is used when the first is busy.
-GEMINI_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
+GEMINI_MODELS = "gemini-3.5-flash-lite,gemini-3.8-flash"
 # Requests per UTC day. The total is what protects the Sarvam credits.
-DAILY_TOTAL = "500"
-DAILY_PER_CLIENT = "60"
+# One lesson is about 10: one to write it and one for each part spoken.
+DAILY_TOTAL = "1500"
+DAILY_PER_CLIENT = "300"
 
 # Keys are secrets, never vars: npx wrangler secret put SARVAM_API_KEY, and
 # GEMINI_API_KEY for YouTube videos.

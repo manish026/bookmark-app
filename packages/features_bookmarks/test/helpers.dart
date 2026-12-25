@@ -111,12 +111,12 @@ class Harness {
   Widget app(
     Widget home, {
     ThemeData? theme,
-    LinkSummarizer? summarizer,
+    Lessons? lessons,
   }) => ProviderScope(
     overrides: [
       bookmarkRepositoryProvider.overrideWithValue(repo),
       metadataFetcherProvider.overrideWithValue(fetcher),
-      linkSummarizerProvider.overrideWithValue(summarizer),
+      lessonsProvider.overrideWithValue(lessons),
       pendingQueueProvider.overrideWithValue(queue),
       currentUidProvider.overrideWithValue(uid),
       signOutSafelyProvider.overrideWithValue(

@@ -20,13 +20,13 @@ void main() {
     expect(config.summaryApiUrl, isNull);
   });
 
-  test('summaries are on only with a valid service URL', () {
-    LinkSummarizer? forUrl(String? url) =>
-        linkSummarizerFor(AppConfig(summaryApiUrl: url));
+  test('lessons are on only with a valid service URL', () {
+    LessonService? forUrl(String? url) =>
+        lessonServiceFor(AppConfig(summaryApiUrl: url));
     expect(forUrl(null), isNull);
     expect(forUrl('not a url'), isNull);
     expect(forUrl('ftp://w.example'), isNull);
-    expect(forUrl('https://w.example'), isA<WorkerLinkSummarizer>());
+    expect(forUrl('https://w.example'), isA<WorkerLessonService>());
   });
 
   test('Firebase options default to the demo emulator project', () {

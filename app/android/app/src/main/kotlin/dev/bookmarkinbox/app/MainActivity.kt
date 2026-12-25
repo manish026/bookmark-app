@@ -1,24 +1,27 @@
 package dev.bookmarkinbox.app
 
 import android.content.Intent
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
-    // Shares that arrived before Dart asked for them (cold start) or before a listener attached,
-    // in arrival order.
-    private val shares = ShareQueue()
+// Lessons need the engine to outlive the activity, which AudioServiceActivity arranges.
+class MainActivity : AudioServiceActivity() {
     private var launchIntentQueued = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val kept = flutterEngine === connected
+        // The listener of a destroyed engine would swallow the share.
+        if (!kept) shares.detach()
         if (!launchIntentQueued) {
             launchIntentQueued = true
             shareUrlFrom(intent)?.let(shares::add)
         }
-
+        // A kept engine is already listening: a new handler would never hear of it.
+        if (kept) return
+        connected = flutterEngine
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -56,6 +59,11 @@ class MainActivity : FlutterActivity() {
     }
 
     private companion object {
+        // Shares that arrived before Dart asked for them (cold start) or before a listener
+        // attached, in arrival order. Kept with the engine, not with one activity.
+        val shares = ShareQueue()
+        var connected: FlutterEngine? = null
+
         const val METHOD_CHANNEL = "dev.bookmarkinbox.app/share"
         const val EVENT_CHANNEL = "dev.bookmarkinbox.app/share/events"
     }

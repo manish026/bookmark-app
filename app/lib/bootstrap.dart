@@ -1,3 +1,5 @@
+import 'dart:io' show Directory;
+
 import 'package:auth/auth.dart';
 import 'package:bookmark_app/app.dart';
 import 'package:bookmark_app/config/app_config.dart';
@@ -6,16 +8,20 @@ import 'package:bookmark_app/di/app_dependencies.dart';
 import 'package:bookmark_app/digest/android_digest_platform.dart';
 import 'package:bookmark_app/digest/digest_platform.dart';
 import 'package:bookmark_app/firebase_options.dart';
+import 'package:bookmark_app/lesson/file_lesson_store.dart';
+import 'package:bookmark_app/lesson/just_audio_lesson_player.dart';
 import 'package:bookmark_app/share/share_intake.dart';
 import 'package:bookmarks_data/bookmarks_data.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:features_bookmarks/features_bookmarks.dart' show Lessons;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:metadata/metadata.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// Initialises Firebase with [options]. Injectable so tests never touch
 /// real Firebase.
@@ -83,7 +89,7 @@ Future<AppDependencies> bootstrap({
     ),
     pendingQueue: SharedPreferencesPendingQueue(),
     nativeMetadataFetcher: () => HttpMetadataFetcher(createSafeHttpClient()),
-    nativeLinkSummarizer: () => linkSummarizerFor(config),
+    lessons: await _startLessons(config),
     digest: await _startDigest(config),
     digestWriter: digestWriterFor(config),
     digestTime: parseDigestTime(config.digestTime),
@@ -144,15 +150,38 @@ DigestWriter? digestWriterFor(AppConfig config) {
       : WorkerDigestWriter(endpoint: url, client: http.Client());
 }
 
-/// The summary service client for [config]; null when no valid URL is set.
-LinkSummarizer? linkSummarizerFor(AppConfig config) {
+/// The lesson service client for [config]; null when no valid URL is set.
+LessonService? lessonServiceFor(AppConfig config) {
   final url = _serviceUrl(config);
-  if (url == null) return null;
-  return WorkerLinkSummarizer(
-    endpoint: url,
-    client: http.Client(),
-    reader: HttpArticleReader(createSafeHttpClient()),
-  );
+  return url == null
+      ? null
+      : WorkerLessonService(
+          endpoint: url,
+          client: http.Client(),
+          reader: HttpArticleReader(createSafeHttpClient()),
+        );
+}
+
+/// Lessons on Android, when the service is set. A phone that cannot play them
+/// still gets the rest of the app.
+Future<Lessons?> _startLessons(AppConfig config) async {
+  final service = lessonServiceFor(config);
+  if (kIsWeb ||
+      defaultTargetPlatform != TargetPlatform.android ||
+      service == null) {
+    return null;
+  }
+  try {
+    final support = await getApplicationSupportDirectory();
+    return (
+      service: service,
+      store: FileLessonStore(Directory('${support.path}/lessons')),
+      player: await JustAudioLessonPlayer.start(),
+    );
+  } on Object catch (error) {
+    debugPrint('Lessons are off: $error');
+    return null;
+  }
 }
 
 /// Runs [bootstrap] and returns the app, or [BootstrapErrorApp] if startup

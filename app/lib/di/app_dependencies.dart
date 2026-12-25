@@ -2,6 +2,7 @@ import 'package:bookmark_app/digest/digest_platform.dart';
 import 'package:bookmark_app/share/share_intake.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
+import 'package:features_bookmarks/features_bookmarks.dart' show Lessons;
 
 /// Builds the bookmark repository for one signed-in uid.
 typedef BookmarkRepositoryFactory = BookmarkRepository Function(String uid);
@@ -20,7 +21,7 @@ class AppDependencies {
     required this.unsyncedAccountsStore,
     required this.skippedGuestLinksStore,
     this.shareIntake,
-    this.linkSummarizer,
+    this.lessons,
     this.digest,
     this.digestWriter,
     this.digestTime = (hour: 20, minute: 0),
@@ -42,7 +43,7 @@ class AppDependencies {
     required MetadataFetcher Function() nativeMetadataFetcher,
     required BookmarkRepositoryFactory bookmarkRepositoryFactory,
     required ShareIntake Function() shareIntake,
-    LinkSummarizer? Function()? nativeLinkSummarizer,
+    Lessons? lessons,
     DigestPlatform? digest,
     DigestWriter? digestWriter,
     ({int hour, int minute}) digestTime = (hour: 20, minute: 0),
@@ -63,7 +64,7 @@ class AppDependencies {
         unsyncedAccountsStore: unsyncedAccountsStore,
         skippedGuestLinksStore: skippedGuestLinksStore,
         shareIntake: shareIntake(),
-        linkSummarizer: nativeLinkSummarizer?.call(),
+        lessons: lessons,
         digest: digest,
         digestWriter: digestWriter,
         digestTime: digestTime,
@@ -94,9 +95,9 @@ class AppDependencies {
   /// Link-preview fetcher.
   final MetadataFetcher metadataFetcher;
 
-  /// Writes summaries; null when no service is configured, and on web, which
-  /// cannot read other sites' pages.
-  final LinkSummarizer? linkSummarizer;
+  /// Teaches links; null when no service is configured, and where lessons
+  /// are not supported (everything but Android).
+  final Lessons? lessons;
 
   /// Shows the daily topics; null where that is not supported.
   final DigestPlatform? digest;

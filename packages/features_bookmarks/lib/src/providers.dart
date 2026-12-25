@@ -1,4 +1,5 @@
 import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:features_bookmarks/src/lesson/lesson_player.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,8 +17,15 @@ final metadataFetcherProvider = Provider<MetadataFetcher>(
   (ref) => _unimplemented('metadataFetcherProvider'),
 );
 
-/// Seam: writes summaries; null (the default) turns them off.
-final linkSummarizerProvider = Provider<LinkSummarizer?>((ref) => null);
+/// What lessons need from the app.
+typedef Lessons = ({
+  LessonService service,
+  LessonStore store,
+  LessonPlayer player,
+});
+
+/// Seam: teaches links; null (the default) turns lessons off.
+final lessonsProvider = Provider<Lessons?>((ref) => null);
 
 /// Seam: the app overrides this with its pending queue.
 final pendingQueueProvider = Provider<PendingQueue>(
@@ -87,17 +95,6 @@ final enrichPendingProvider = Provider<EnrichPendingBookmarks>(
   ),
   dependencies: [bookmarkRepositoryProvider, metadataFetcherProvider],
 );
-
-/// Null when summaries are off.
-final summarizeBookmarkProvider = Provider<SummarizeBookmark?>((ref) {
-  final summarizer = ref.watch(linkSummarizerProvider);
-  return summarizer == null
-      ? null
-      : SummarizeBookmark(
-          repository: ref.watch(bookmarkRepositoryProvider),
-          summarizer: summarizer,
-        );
-}, dependencies: [bookmarkRepositoryProvider, linkSummarizerProvider]);
 
 /// Number of bookmarks requested from the stream; grows by [pageSize].
 const pageSize = 50;

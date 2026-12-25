@@ -31,8 +31,8 @@ enum CardAction {
   /// Archive, or restore from the archive to unread.
   toggleArchive,
 
-  /// Show the summary, writing it first if there is none.
-  summarize,
+  /// Teach what is in the link.
+  learn,
 
   /// Share the link.
   share,
@@ -57,7 +57,7 @@ class BookmarkCard extends StatelessWidget {
     this.onAction,
     this.now,
     this.accentSubtitle = false,
-    this.canSummarize = false,
+    this.canLearn = false,
     super.key,
   });
 
@@ -75,8 +75,8 @@ class BookmarkCard extends StatelessWidget {
   /// Draws the site line in the accent colour (the list's first card).
   final bool accentSubtitle;
 
-  /// Whether summaries are available, which adds the summary button.
-  final bool canSummarize;
+  /// Whether lessons are available, which adds the Learn button.
+  final bool canLearn;
 
   String get _host {
     final host = Uri.tryParse(bookmark.normalizedUrl)?.host ?? '';
@@ -166,11 +166,7 @@ class BookmarkCard extends StatelessWidget {
                   ],
                 ),
                 _ActionRow(
-                  summaryLabel: _pending || !canSummarize
-                      ? null
-                      : bookmark.summary == null
-                      ? 'Summarise'
-                      : 'Summary',
+                  canLearn: canLearn && !_pending,
                   favorite: bookmark.isFavorite,
                   archived: _archived,
                   onAction: onAction,
@@ -596,12 +592,11 @@ class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.favorite,
     required this.archived,
-    required this.summaryLabel,
+    required this.canLearn,
     required this.onAction,
   });
 
-  /// Text of the summary button; null leaves it out.
-  final String? summaryLabel;
+  final bool canLearn;
 
   final bool favorite;
   final bool archived;
@@ -640,7 +635,7 @@ class _ActionRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (summaryLabel case final label?)
+          if (canLearn)
             TextButton.icon(
               style: TextButton.styleFrom(
                 minimumSize: minTapTarget,
@@ -649,9 +644,9 @@ class _ActionRow extends StatelessWidget {
               ),
               onPressed: onAction == null
                   ? null
-                  : () => onAction(CardAction.summarize),
-              icon: const Icon(Icons.auto_awesome, size: 16),
-              label: Text(label),
+                  : () => onAction(CardAction.learn),
+              icon: const Icon(Icons.headphones, size: 18),
+              label: const Text('Learn'),
             ),
           const Spacer(),
           button(

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Cloudflare Worker that holds the Sarvam key and summarises links",
+  "description": "Cloudflare Worker that holds the Sarvam key and teaches links",
   "scripts": {
     "test": "node --test test/*.test.js",
     "dev": "wrangler dev",

@@ -1,16 +1,18 @@
 import { digest, parseLinks } from './digest.js';
+import { lesson, parseLesson } from './lesson.js';
 import { ApiError } from './sarvam.js';
-import { parseInput, summarize } from './summarize.js';
+import { parsePart, speak, verifyPart } from './speak.js';
 
 const MAX_BODY = 200_000;
 
 const json = (status, body) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
-/** Path -> [check the body, do the work]. */
+/** Path -> [check the body, do the work, check that needs the key]. */
 const routes = {
-  '/summarize': [parseInput, summarize],
   '/digest': [parseLinks, digest],
+  '/lesson': [parseLesson, lesson],
+  '/speak': [parsePart, speak, verifyPart],
 };
 
 /** Reads the body, refusing more than MAX_BODY bytes even without a length. */
@@ -39,12 +41,14 @@ export async function handle(request, env, { allow, fetcher }) {
     if (request.method !== 'POST') throw new ApiError(405, 'method_not_allowed');
     if (!env.SARVAM_API_KEY) throw new ApiError(503, 'not_configured');
 
-    const [parse, run] = route;
+    const [parse, run, verify] = route;
     const input = parse(await readBody(request));
+    await verify?.(input, env);
     // Only valid requests count, and they count before the model is called.
     const client = request.headers.get('cf-connecting-ip') ?? 'unknown';
     if (!(await allow(client))) throw new ApiError(429, 'daily_limit');
-    return json(200, await run(input, env, fetcher));
+    const result = await run(input, env, fetcher);
+    return result instanceof Response ? result : json(200, result);
   } catch (error) {
     if (error instanceof ApiError) {
       return json(error.status, { error: error.code });
