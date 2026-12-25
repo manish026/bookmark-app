@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bookmark_app/digest/digest_job.dart';
 import 'package:bookmark_app/digest/digest_platform.dart';
 import 'package:bookmark_app/digest/digest_sheet.dart';
 import 'package:bookmark_app/digest/digest_store.dart';
@@ -16,6 +17,7 @@ class DigestHost extends ConsumerStatefulWidget {
     required this.platform,
     required this.time,
     required this.child,
+    this.writer,
     this.store = const DigestStore(),
     this.now = DateTime.now,
     super.key,
@@ -23,6 +25,9 @@ class DigestHost extends ConsumerStatefulWidget {
 
   /// The phone's notifications and background work.
   final DigestPlatform? platform;
+
+  /// Groups the links when a tap comes before the job could.
+  final DigestWriter? writer;
 
   /// Local time of the digest.
   final ({int hour, int minute}) time;
@@ -62,18 +67,20 @@ class _DigestHostState extends ConsumerState<DigestHost> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _open());
   }
 
+  DateTime get _due => nextDigestAt(
+    widget.now(),
+    hour: widget.time.hour,
+    minute: widget.time.minute,
+  );
+
   Future<void> _plan(DigestPlatform platform) async {
     if (!mounted) return;
     final bookmarks = ref.read(bookmarksProvider).value;
     if (bookmarks == null) return;
     final owner = ref.read(currentUidProvider);
     final hindi = Localizations.maybeLocaleOf(context)?.languageCode == 'hi';
-    final due = nextDigestAt(
-      widget.now(),
-      hour: widget.time.hour,
-      minute: widget.time.minute,
-    );
-    final day = due.toIso8601String().substring(0, 10);
+    final due = _due;
+    final day = digestDay(due);
     final links = digestLinks(bookmarks, due);
     if (links.isEmpty) {
       await widget.store.removePlan(day);
@@ -88,17 +95,33 @@ class _DigestHostState extends ConsumerState<DigestHost> {
       hindi: hindi,
       links: links,
     ));
-    await platform.schedule(day, due);
+    await platform.schedule(
+      day,
+      due,
+      title: plainTitle(links.length, hindi: hindi),
+      lines: plainLines(links, hindi: hindi),
+    );
   }
 
   Future<void> _open() async {
     final opened = widget.platform!.opened;
     if (!mounted || !opened.value) return;
     opened.value = false;
-    final digest = await widget.store.last();
-    if (!mounted || digest == null) return;
-    if (digest.owner != ref.read(currentUidProvider)) return;
-    await DigestSheet.show(context, digest);
+    final owner = ref.read(currentUidProvider);
+    // The job may have been held back (battery saver): make the digest now.
+    final next = _due;
+    final day = digestDay(DateTime(next.year, next.month, next.day - 1));
+    final plan = await widget.store.plan(day);
+    final Future<DailyDigest?> digest;
+    if (plan != null) {
+      if (plan.owner != owner) return;
+      digest = writeDigest(day, store: widget.store, writer: widget.writer);
+    } else {
+      final last = await widget.store.last();
+      if (last == null || last.owner != owner) return;
+      digest = Future.value(last);
+    }
+    if (mounted) await DigestSheet.show(context, digest);
   }
 
   @override

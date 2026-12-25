@@ -153,6 +153,7 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
           SessionHost(session: _session, child: navigator!),
       home: DigestHost(
         platform: widget.deps.digest,
+        writer: widget.deps.digestWriter,
         time: widget.deps.digestTime,
         child: const BookmarkListScreen(),
       ),

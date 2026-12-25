@@ -60,6 +60,9 @@ saved that day grouped by topic (AI, Travel, ...), each with a short summary.
   job; the job asks the Worker and shows a local notification. No server, so
   Firebase stays on the free plan and guests get it too. A push from a server
   was rejected: it needs Cloud Functions and every guest's links on a server.
+- Battery saver holds back background jobs (seen on the owner's phone), so an
+  alarm three minutes later shows a plain notification with the titles if the
+  job has not run. Tapping it groups the links then.
 - If the service cannot be reached, links are grouped by their tags.
 - Tapping the notification opens the topics with their links.
 - Android only for now. Android may deliver a few minutes late to save battery.

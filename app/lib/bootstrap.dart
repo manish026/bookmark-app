@@ -85,6 +85,7 @@ Future<AppDependencies> bootstrap({
     nativeMetadataFetcher: () => HttpMetadataFetcher(createSafeHttpClient()),
     nativeLinkSummarizer: () => linkSummarizerFor(config),
     digest: await _startDigest(config),
+    digestWriter: digestWriterFor(config),
     digestTime: parseDigestTime(config.digestTime),
     bookmarkRepositoryFactory: (uid) => FirestoreBookmarkRepository(
       firestore,

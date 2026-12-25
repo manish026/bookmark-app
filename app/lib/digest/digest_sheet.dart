@@ -8,11 +8,11 @@ class DigestSheet extends ConsumerWidget {
   /// Creates the sheet for [digest].
   const DigestSheet({required this.digest, super.key});
 
-  /// What to show.
-  final DailyDigest digest;
+  /// What to show, possibly still being written.
+  final Future<DailyDigest?> digest;
 
   /// Opens the sheet over the current screen.
-  static Future<void> show(BuildContext context, DailyDigest digest) =>
+  static Future<void> show(BuildContext context, Future<DailyDigest?> digest) =>
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -23,7 +23,32 @@ class DigestSheet extends ConsumerWidget {
       );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) => FutureBuilder(
+    future: digest,
+    builder: (context, snapshot) => switch (snapshot.data) {
+      final digest? => _topics(context, ref, digest),
+      _ when snapshot.connectionState == ConnectionState.done => const Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 32),
+        child: Text('There is nothing to show for this day.'),
+      ),
+      _ => const Padding(
+        padding: EdgeInsets.fromLTRB(20, 8, 20, 40),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Text('Grouping your links…'),
+          ],
+        ),
+      ),
+    },
+  );
+
+  Widget _topics(BuildContext context, WidgetRef ref, DailyDigest digest) {
     final palette = BookmarkPalette.of(context);
     return ListView(
       shrinkWrap: true,

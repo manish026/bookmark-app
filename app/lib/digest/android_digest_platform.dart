@@ -5,16 +5,21 @@ import 'package:bookmark_app/digest/digest_platform.dart';
 import 'package:bookmark_app/digest/digest_store.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'package:workmanager/workmanager.dart';
 
 const _taskName = 'daily-digest';
+const _notificationId = 1;
 
 /// Runs in the background, without the app's screens.
 @pragma('vm:entry-point')
 void digestCallback() {
   Workmanager().executeTask((_, input) async {
-    final day = input?['day'];
-    if (day is String) {
+    if (input case {'day': final String day, 'due': final int due}
+        when !digestIsLate(
+          DateTime.fromMillisecondsSinceEpoch(due),
+          DateTime.now(),
+        )) {
       await runDigestJob(
         day,
         store: const DigestStore(),
@@ -22,7 +27,8 @@ void digestCallback() {
         platform: AndroidDigestPlatform(),
       );
     }
-    // Never retried: a digest hours late would be a nuisance.
+    // Never late: the alarm has shown a notification by then, and tapping it
+    // makes the digest.
     return true;
   });
 }
@@ -69,19 +75,48 @@ class AndroidDigestPlatform implements DigestPlatform {
     return await _android?.requestNotificationsPermission() ?? false;
   }
 
-  @override
-  Future<void> schedule(String day, DateTime due) =>
-      Workmanager().registerOneOffTask(
-        '$_taskName-$day',
-        _taskName,
-        inputData: {'day': day},
-        initialDelay: due.difference(DateTime.now()),
-        existingWorkPolicy: ExistingWorkPolicy.replace,
-      );
+  static NotificationDetails _style(List<String> lines) => NotificationDetails(
+    android: AndroidNotificationDetails(
+      _details.channelId,
+      _details.channelName,
+      channelDescription: _details.channelDescription,
+      styleInformation: BigTextStyleInformation(lines.join('\n')),
+    ),
+  );
 
   @override
-  Future<void> cancel(String day) =>
-      Workmanager().cancelByUniqueName('$_taskName-$day');
+  Future<void> schedule(
+    String day,
+    DateTime due, {
+    required String title,
+    required List<String> lines,
+  }) async {
+    await _init();
+    await _plugin.zonedSchedule(
+      id: _notificationId,
+      title: title,
+      body: lines.first,
+      scheduledDate: tz.TZDateTime.from(due.add(digestGrace), tz.UTC),
+      notificationDetails: _style(lines),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+    await Workmanager().registerOneOffTask(
+      '$_taskName-$day',
+      _taskName,
+      inputData: {'day': day, 'due': due.millisecondsSinceEpoch},
+      initialDelay: due.difference(DateTime.now()),
+      existingWorkPolicy: ExistingWorkPolicy.replace,
+    );
+  }
+
+  /// Drops the alarm only while it is pending; a notification already shown
+  /// stays.
+  @override
+  Future<void> cancel(String day) async {
+    await _init();
+    await _plugin.cancelAllPendingNotifications();
+    await Workmanager().cancelByUniqueName('$_taskName-$day');
+  }
 
   @override
   Future<void> show({
@@ -89,18 +124,12 @@ class AndroidDigestPlatform implements DigestPlatform {
     required List<String> lines,
   }) async {
     await _init();
+    await _plugin.cancelAllPendingNotifications();
     await _plugin.show(
-      id: 1,
+      id: _notificationId,
       title: title,
       body: lines.first,
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails(
-          _details.channelId,
-          _details.channelName,
-          channelDescription: _details.channelDescription,
-          styleInformation: BigTextStyleInformation(lines.join('\n')),
-        ),
-      ),
+      notificationDetails: _style(lines),
     );
   }
 }

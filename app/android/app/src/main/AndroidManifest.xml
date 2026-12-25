@@ -2,6 +2,9 @@
     <!-- Needed in RELEASE builds too: Firebase sync, metadata fetching and
          thumbnails all use the network. (Debug/profile also declare it.) -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The evening notification is an alarm: battery saver holds back
+         background jobs, but not alarms. Alarms are set again after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
         android:label="Bookmarks"
         android:name="${applicationName}"
@@ -33,6 +36,17 @@
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+            android:exported="false"/>
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

@@ -9,6 +9,9 @@ typedef DigestPlan = ({String owner, bool hindi, List<DigestLink> links});
 /// The latest finished digest.
 typedef DailyDigest = ({String owner, bool hindi, List<DigestTopic> topics});
 
+/// The name of the digest due at [due]: its local date.
+String digestDay(DateTime due) => due.toIso8601String().substring(0, 10);
+
 /// Hands the day's links from the app to the background job, and the finished
 /// digest back. `owner` is the session it belongs to, so one account's digest
 /// never shows in another.
@@ -26,12 +29,15 @@ class DigestStore {
     return prefs;
   }
 
-  /// Keeps [plan] for the digest [day], and drops plans that never ran.
+  /// Keeps [plan] for the digest [day], and drops plans older than the day
+  /// before, whose notification may still be waiting for a tap.
   Future<void> savePlan(String day, DigestPlan plan) async {
     final prefs = await _prefs;
+    final d = DateTime.parse(day);
+    final before = digestDay(DateTime(d.year, d.month, d.day - 1));
     for (final key in prefs.getKeys().toList()) {
       if (key.startsWith(_planPrefix) &&
-          key.compareTo('$_planPrefix$day') < 0) {
+          key.compareTo('$_planPrefix$before') < 0) {
         await prefs.remove(key);
       }
     }

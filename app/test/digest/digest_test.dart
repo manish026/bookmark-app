@@ -17,6 +17,7 @@ class _Platform implements DigestPlatform {
   int asked = 0;
   final scheduled = <String, DateTime>{};
   final shown = <(String, List<String>)>[];
+  final planned = <(String, List<String>)>[];
   @override
   final opened = ValueNotifier(false);
   @override
@@ -28,7 +29,16 @@ class _Platform implements DigestPlatform {
   }
 
   @override
-  Future<void> schedule(String day, DateTime due) async => scheduled[day] = due;
+  Future<void> schedule(
+    String day,
+    DateTime due, {
+    required String title,
+    required List<String> lines,
+  }) async {
+    scheduled[day] = due;
+    planned.add((title, lines));
+  }
+
   @override
   Future<void> cancel(String day) async => scheduled.remove(day);
   @override
@@ -136,7 +146,7 @@ void main() {
       ),
     );
 
-    Future<void> pump(WidgetTester tester) async {
+    Future<void> pump(WidgetTester tester, {DigestWriter? writer}) async {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -146,6 +156,7 @@ void main() {
           child: MaterialApp(
             home: DigestHost(
               platform: platform,
+              writer: writer,
               time: (hour: 20, minute: 0),
               now: () => now,
               child: const Text('home'),
@@ -165,6 +176,8 @@ void main() {
       expect(platform.scheduled, {_day: DateTime(2026, 12, 25, 20)});
       final plan = (await _store.plan(_day))!;
       expect([for (final l in plan.links) l.title], ['new']);
+      expect(platform.planned.last.$1, '1 link saved today');
+      expect(platform.planned.last.$2.last, '• new');
       await repo.delete('new');
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
@@ -189,6 +202,34 @@ void main() {
       expect(platform.scheduled, isEmpty);
     });
 
+    testWidgets('a tap makes the digest the job could not', (tester) async {
+      const day = '2026-12-24';
+      await _store.savePlan(day, (owner: 'u', hindi: false, links: [_link]));
+      await save('new', DateTime(2026, 12, 25, 11));
+      final writer = _Writer(
+        (links) =>
+            Result.ok([DigestTopic(name: 'AI', en: 'Agents.', links: links)]),
+      );
+      platform.opened.value = true;
+      await pump(tester, writer: writer);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('AI (1)'), findsOneWidget);
+      expect(writer.calls, 1);
+      expect(await _store.plan(day), isNull);
+    });
+
+    testWidgets('planning keeps the plan a notification still needs', (
+      tester,
+    ) async {
+      for (final day in ['2026-12-23', '2026-12-24']) {
+        await _store.savePlan(day, (owner: 'u', hindi: false, links: [_link]));
+      }
+      await save('new', DateTime(2026, 12, 25, 11));
+      await pump(tester);
+      expect(await _store.plan('2026-12-24'), isNotNull);
+      expect(await _store.plan('2026-12-23'), isNull);
+    });
+
     for (final (owner, seen) in [('u', findsOneWidget), ('v', findsNothing)]) {
       testWidgets('a tap opens the digest of $owner', (tester) async {
         await _store.saveLast((
@@ -206,6 +247,12 @@ void main() {
         expect(platform.opened.value, isFalse);
       });
     }
+  });
+
+  test('the job gives way to the alarm after the grace time', () {
+    final due = DateTime(2026, 12, 25, 20);
+    expect(digestIsLate(due, DateTime(2026, 12, 25, 20, 2, 59)), isFalse);
+    expect(digestIsLate(due, DateTime(2026, 12, 25, 20, 3)), isTrue);
   });
 
   test('parseDigestTime falls back to 20:00', () {

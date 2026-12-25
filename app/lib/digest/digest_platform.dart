@@ -12,12 +12,19 @@ abstract interface class DigestPlatform {
   /// Asks to show notifications if not decided yet. Returns whether allowed.
   Future<bool> allowNotifications();
 
-  /// Runs the digest job for [day] at [due], replacing an earlier schedule.
-  Future<void> schedule(String day, DateTime due);
+  /// Runs the digest job for [day] at [due], and shows [title] and [lines]
+  /// soon after if the job could not run by then (battery saver). Replaces an
+  /// earlier schedule.
+  Future<void> schedule(
+    String day,
+    DateTime due, {
+    required String title,
+    required List<String> lines,
+  });
 
   /// Drops the schedule for [day].
   Future<void> cancel(String day);
 
-  /// Shows the digest notification.
+  /// Shows the digest notification in place of the scheduled one.
   Future<void> show({required String title, required List<String> lines});
 }

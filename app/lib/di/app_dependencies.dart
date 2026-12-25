@@ -22,6 +22,7 @@ class AppDependencies {
     this.shareIntake,
     this.linkSummarizer,
     this.digest,
+    this.digestWriter,
     this.digestTime = (hour: 20, minute: 0),
     this.enrichmentEnabled = true,
     this.fetchMetadata = true,
@@ -43,6 +44,7 @@ class AppDependencies {
     required ShareIntake Function() shareIntake,
     LinkSummarizer? Function()? nativeLinkSummarizer,
     DigestPlatform? digest,
+    DigestWriter? digestWriter,
     ({int hour, int minute}) digestTime = (hour: 20, minute: 0),
     required BookmarkRepository localBookmarkRepository,
     required PromptStateStore promptStateStore,
@@ -63,6 +65,7 @@ class AppDependencies {
         shareIntake: shareIntake(),
         linkSummarizer: nativeLinkSummarizer?.call(),
         digest: digest,
+        digestWriter: digestWriter,
         digestTime: digestTime,
         clearLocalCache: clearLocalCache,
       );
@@ -97,6 +100,9 @@ class AppDependencies {
 
   /// Shows the daily topics; null where that is not supported.
   final DigestPlatform? digest;
+
+  /// Groups the day's links by topic; null when no service is configured.
+  final DigestWriter? digestWriter;
 
   /// Local time of the daily topics.
   final ({int hour, int minute}) digestTime;
