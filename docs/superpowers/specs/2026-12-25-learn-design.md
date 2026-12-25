@@ -11,7 +11,7 @@ it at the Sarvam hackathon, which ends on 30 December 2026.
 **Goals:** one tap starts teaching; listening works with the phone in a pocket; the
 user can talk back; it checks what stuck; Hindi and English are equals.
 
-**Not goals now:** streaks and points, spaced review on later days, sharing
+**Not goals now:** a podcast of the day's links, streaks and points, spaced review on later days, sharing
 lessons, iOS and web, voice activation without a button, asking from the lock
 screen or with headset buttons.
 
@@ -25,10 +25,10 @@ anything generated before the user asks for it.
 2. **A daily podcast** of the day's links. Easy habit; no joining in, and shallow.
 3. **Chat with a link.** Quickest; the user has to start it, so it may be ignored.
 
-The owner chose **all three**. They share the link's text, a voice and a way to
-answer, so this is one feature in four stages, each usable and demoable alone.
-The order is the builder's proposal: 1 Listen, 2 Ask, 3 Check, 4 Podcast. If time
-runs out, later stages are dropped, never half-shipped.
+The owner first chose all three, then replaced the podcast with listening **in
+simple words**. So this is 1 and 3 together, in three stages, each usable and
+demoable alone. The order is the builder's proposal: 1 Listen, 2 Ask, 3 Check. If
+time runs out, later stages are dropped, never half-shipped.
 
 ## What the user gets
 
@@ -42,8 +42,12 @@ The card's **Summarise** button becomes **Learn**, and opens a full screen:
 
 **1. Listen.** The link is explained in spoken style in 3 to 5 minutes (shorter
 for a short page): what it is about, the ideas in order with their reasons and
-examples, what to take away. It says "the article says", and adds nothing that
-is not in the source. The words are shown, with the current part highlighted;
+examples, what to take away. It uses simple words, always: short sentences, one
+idea at a time, everyday examples, and any technical word explained the first
+time it is used. Simple does not mean vague: numbers, names and steps stay. An
+everyday example the source does not have is introduced as one ("think of it
+like..."). It says "the article says", and adds no facts
+that are not in the source. The words are shown, with the current part highlighted;
 tapping a part jumps there. Playback starts when the first part is ready, and
 goes on with the screen off. Speed 1x, 1.25x, 1.5x. A finished lesson replays
 offline, and reopening one continues where it stopped.
@@ -63,13 +67,6 @@ the screen off, the questions wait until the app is opened. Finishing the lesson
 marks the link read. Answering at least one question, right or wrong, shows
 "Learned" on the card; that mark stays on this phone.
 
-**4. Podcast.** The evening notification stays. Its sheet gets **Play today's
-episode**: two voices discuss up to five of the day's links in about 5 minutes,
-in the same player. Made only when tapped. Links whose text cannot be read are
-named as skipped. Asking works here too, over the links in the episode.
-The same button is on the main screen whenever links were saved since the last
-evening, so it does not depend on the notification.
-
 **Language:** the switch in the corner makes the lesson in the other language on
 demand; the last choice is remembered. First time: Hindi if the phone is in
 Hindi, else English. Hindi is everyday spoken Hindi, keeping common English
@@ -82,8 +79,7 @@ link has none, as summaries did.
 ## How it is made
 
 - Same Worker, still storing nothing, with new routes: write a lesson, speak a
-  part, answer a question (text or a recording), make and judge check questions,
-  write an episode. Same error style, checks and tests as `/summarize`.
+  part, answer a question (text or a recording), make and judge check questions. Same error style, checks and tests as `/summarize`.
 - Sarvam does all writing (`sarvam-105b`), speech (`bulbul:v3`) and recognition
   (`saaras:v3`). Gemini only makes notes from YouTube transcripts, as today.
 - The phone reads pages as today. For a video, the Worker returns the notes with
@@ -124,5 +120,5 @@ exact limits, wording of prompts, and animations.
 
 ## Calls made by the builder, for the owner to check
 
-Asking needs the app open; what counts as Learned; the main-screen podcast button;
-signed speech; the order of the stages; replacing Summarise with Learn.
+Asking needs the app open; what counts as Learned; simple words in every lesson,
+not as a separate mode; signed speech; the order of the stages; replacing Summarise with Learn.
