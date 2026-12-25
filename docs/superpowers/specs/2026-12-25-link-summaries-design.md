@@ -24,7 +24,9 @@ notifications, topic groups, reminders and audio.
 1. A link is saved and its title loads, as before.
 2. `SummaryRunner` sees a link with no summary. `HttpArticleReader` reads the
    public text (for YouTube, the video description), at most 12,000 characters.
-   With little text, the title and description are used.
+   With little text, the title and description are used, except for a video:
+   YouTube returns empty subtitle files to apps, so the card says the summary is
+   of the description, and a video without one gets no summary.
 3. `WorkerLinkSummarizer` posts it to `/summarize`. Sarvam-105B returns both
    summaries and 2 to 4 tags as JSON, which the Worker checks.
 4. `applySummary` stores `summary`, `summaryHi`, `summaryAttempts`, and sets

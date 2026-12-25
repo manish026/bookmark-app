@@ -16,11 +16,15 @@ class _Reader implements ArticleReader {
   Future<String?> read(Uri url) async => text;
 }
 
-Bookmark _bm({String? title, String? description}) => Bookmark(
+Bookmark _bm({
+  String? title,
+  String? description,
+  BookmarkSource source = BookmarkSource.web,
+}) => Bookmark(
   id: 'a',
   url: 'https://example.com/a',
   normalizedUrl: 'https://example.com/a',
-  source: BookmarkSource.web,
+  source: source,
   title: title,
   description: description,
   metadataStatus: MetadataStatus.complete,
@@ -85,6 +89,19 @@ void main() {
     expect(await failure('Tiny page'), isA<InvalidInput>());
     // Not loaded (blocked, busy site): worth another try later.
     expect(await failure(null), isA<Unknown>());
+    expect(requests, isEmpty);
+  });
+
+  test('never guesses a video from its title', () async {
+    final r = await make(() => jsonResponse(jsonEncode(ok)), text: '')
+        .summarize(
+          _bm(
+            title: 'A long video title that says what it might be about',
+            description: 'Channel name',
+            source: BookmarkSource.youtube,
+          ),
+        );
+    expect(r.failureOrNull, isA<InvalidInput>());
     expect(requests, isEmpty);
   });
 

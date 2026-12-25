@@ -163,6 +163,10 @@ class BookmarkCard extends StatelessWidget {
                     key: ValueKey('summary-${bookmark.id}'),
                     en: bookmark.summary!,
                     hi: bookmark.summaryHi,
+                    // YouTube does not give apps a video's subtitles.
+                    label: bookmark.source == BookmarkSource.youtube
+                        ? 'Summary of the description'
+                        : 'Summary',
                   ),
                 _ActionRow(
                   favorite: bookmark.isFavorite,
@@ -254,8 +258,14 @@ class _Body extends StatelessWidget {
 /// The summary with a switch between English and Hindi. Starts in Hindi when
 /// the device does.
 class _Summary extends StatefulWidget {
-  const _Summary({required this.en, required this.hi, super.key});
+  const _Summary({
+    required this.en,
+    required this.hi,
+    required this.label,
+    super.key,
+  });
 
+  final String label;
   final String en;
   final String? hi;
 
@@ -282,16 +292,17 @@ class _SummaryState extends State<_Summary> {
             children: [
               Icon(Icons.auto_awesome, size: 14, color: palette.accentText),
               const SizedBox(width: 6),
-              Text(
-                'Summary',
-                style: sansStyle(
-                  12,
-                  height: 16,
-                  weight: FontWeight.w600,
-                  color: palette.accentText,
+              Expanded(
+                child: Text(
+                  widget.label,
+                  style: sansStyle(
+                    12,
+                    height: 16,
+                    weight: FontWeight.w600,
+                    color: palette.accentText,
+                  ),
                 ),
               ),
-              const Spacer(),
               if (hi != null)
                 TextButton(
                   style: TextButton.styleFrom(

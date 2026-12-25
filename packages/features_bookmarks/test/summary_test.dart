@@ -45,6 +45,20 @@ void main() {
       expect(opened, 0);
     });
 
+    testWidgets('says when a video summary is of its description', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        makeBookmark(
+          'a',
+          title: 'T',
+          source: BookmarkSource.youtube,
+        ).copyWith(summary: 'S.'),
+      );
+      expect(find.text('Summary of the description'), findsOneWidget);
+    });
+
     testWidgets('no switch without Hindi, nothing without a summary', (
       tester,
     ) async {

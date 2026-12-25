@@ -37,7 +37,14 @@ final class WorkerLinkSummarizer implements LinkSummarizer {
     try {
       final read = await _reader.read(Uri.parse(bookmark.normalizedUrl));
       final article = read ?? '';
-      final text = article.length >= _shortArticle
+      // A video's title and channel say too little: a summary made from them
+      // would be a guess.
+      final guess =
+          bookmark.source == BookmarkSource.youtube &&
+          article.length < _minText;
+      final text = guess
+          ? ''
+          : article.length >= _shortArticle
           ? article
           : [
               ?bookmark.title,
