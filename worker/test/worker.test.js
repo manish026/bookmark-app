@@ -8,8 +8,9 @@ import { MAX_TEXT, parseInput, parseReply } from '../src/summarize.js';
 const env = { SARVAM_API_KEY: 'test-key', SARVAM_MODEL: 'sarvam-105b' };
 const text = 'AI agents split a big task into small steps and do them in turn.';
 const good = {
-  summary_en: 'Agents work in small steps.',
-  summary_hi: 'एजेंट छोटे चरणों में काम करते हैं।',
+  has_content: true,
+  en: { gist: 'Agents work in small steps.', points: ['- Plan first.', ''] },
+  hi: { gist: 'एजेंट छोटे चरणों में काम करते हैं।', points: ['पहले योजना बनाएं।'] },
   tags: ['#AI', 'ai', 'Agents'],
 };
 
@@ -49,7 +50,10 @@ describe('POST /summarize', () => {
   it('returns both summaries and clean tags', async () => {
     const s = setup();
     await check(await handle(post({ title: 'T', text }), env, s.deps), 200, {
-      summary: { en: good.summary_en, hi: good.summary_hi },
+      summary: {
+        en: 'Agents work in small steps.\n• Plan first.',
+        hi: 'एजेंट छोटे चरणों में काम करते हैं।\n• पहले योजना बनाएं।',
+      },
       tags: ['ai', 'agents'],
     });
     assert.deepEqual(s.clients, ['203.0.113.9']);
@@ -74,7 +78,7 @@ describe('POST /summarize', () => {
     ['missing text', { title: 'T' }, 400, 'bad_request'],
     ['a non-string title', { title: 1, text }, 400, 'bad_request'],
     ['too little text', { text: 'short' }, 422, 'not_enough_text'],
-    ['a huge body', { text: 'a'.repeat(100_001) }, 413, 'too_large'],
+    ['a huge body', { text: 'a'.repeat(200_001) }, 413, 'too_large'],
   ]) {
     it(`refuses ${name} without using quota`, async () => {
       const s = setup();
@@ -120,13 +124,22 @@ describe('parseReply', () => {
     assert.equal(parseReply('```json\n' + JSON.stringify(good) + '\n```').tags.length, 2);
   });
   it('drops a Hindi summary that is not Hindi', () => {
-    assert.equal(parseReply(JSON.stringify({ ...good, summary_hi: 'Agents' })).summary.hi, null);
+    assert.equal(parseReply(JSON.stringify({ ...good, hi: { gist: 'Agents', points: [] } })).summary.hi, null);
+  });
+  it('keeps whole points within what the app can store', () => {
+    const points = Array(5).fill('p'.repeat(300));
+    const { en } = parseReply(JSON.stringify({ ...good, en: { gist: 'G', points } })).summary;
+    assert.equal(en.split('\n').length, 4);
+    assert.ok(en.length <= 1000);
+  });
+  it('refuses a page without content', () => {
+    assert.throws(() => parseReply(JSON.stringify({ ...good, has_content: false })), { status: 422 });
   });
   it('drops bad tags and keeps at most four', () => {
     const tags = ['', 3, 'x'.repeat(41), 'a', 'b', 'c', 'd', 'e'];
     assert.deepEqual(parseReply(JSON.stringify({ ...good, tags })).tags, ['a', 'b', 'c', 'd']);
   });
-  for (const bad of [null, 'no', '[]', '{"summary_en":""}', JSON.stringify({ ...good, summary_en: 'x'.repeat(601) })]) {
+  for (const bad of [null, 'no', '[]', '{"en":{"gist":""}}', JSON.stringify({ ...good, en: { gist: 'x'.repeat(1001) } })]) {
     it(`refuses ${String(bad).slice(0, 20)}`, () => {
       assert.throws(() => parseReply(bad), { code: 'bad_model_reply' });
     });

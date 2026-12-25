@@ -27,12 +27,14 @@ so a summary is now written only when the user asks.
 1. A link is saved and its title loads, as before. Nothing is summarised.
 2. The card has a **Summarise** button. It opens `SummarySheet`, which runs
    `SummarizeBookmark`.
-3. `HttpArticleReader` reads the public text, at most 12,000 characters. With
+3. `HttpArticleReader` reads the public text, at most 40,000 characters. With
    little text, the title and description are used. For a video it reads the
    description: YouTube returns empty subtitle files to apps, so the sheet says
    the summary is of the description, and a video without one gets no summary.
-4. `WorkerLinkSummarizer` posts it to `/summarize`. Sarvam-105B returns both
-   summaries and 2 to 4 tags as JSON, which the Worker checks.
+4. `WorkerLinkSummarizer` posts it to `/summarize`. Sarvam-105B returns the
+   main message and 3 to 5 concrete points in both languages, and 2 to 4 tags,
+   as JSON, which the Worker checks. An error or login page is refused. Points
+   replaced a one-line summary that the owner found of little use.
 5. `applySummary` stores `summary` and `summaryHi`, and sets the tags only if
    the link has none. The button then reads **Summary** and opens the stored
    text without a new request.

@@ -62,6 +62,19 @@ void main() {
     expect(summarizer.calls, isEmpty);
   });
 
+  testWidgets('shows the points under the main message', (tester) async {
+    await show(
+      tester,
+      makeBookmark('a', title: 'T').copyWith(
+        summary: 'Go in winter.\n• Buses run half-hourly.\n• Huts close.',
+      ),
+    );
+    await tap(tester, 'Summary');
+    expect(find.text('Go in winter.'), findsOneWidget);
+    expect(find.text('Buses run half-hourly.'), findsOneWidget);
+    expect(find.text('Huts close.'), findsOneWidget);
+  });
+
   testWidgets('switches between English and Hindi', (tester) async {
     await show(tester, makeBookmark('a', title: 'T'));
     await tap(tester, 'Summarise');

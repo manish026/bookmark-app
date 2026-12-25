@@ -12,7 +12,7 @@ import 'package:metadata/src/text_clean.dart';
 import 'package:metadata/src/url_safety.dart';
 
 /// Most characters of a page kept for summarising (the service's own cap).
-const int maxArticleLength = 12000;
+const int maxArticleLength = 40000;
 
 /// Reads the main text of a page.
 abstract interface class ArticleReader {

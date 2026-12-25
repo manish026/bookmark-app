@@ -114,11 +114,15 @@ class _SummarySheetState extends ConsumerState<SummarySheet> {
           ),
           const SizedBox(height: 4),
           if (summary != null)
-            Text(
-              hindi ? hi : summary.en,
-              locale: Locale(hindi ? 'hi' : 'en'),
-              style: textStyle,
-            )
+            for (final line in (hindi ? hi : summary.en).split('\n'))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _Line(
+                  line,
+                  locale: Locale(hindi ? 'hi' : 'en'),
+                  style: textStyle,
+                ),
+              )
           else if (failure != null) ...[
             Text(
               summaryFailureMessage(failure, bookmark.source),
@@ -151,6 +155,35 @@ class _SummarySheetState extends ConsumerState<SummarySheet> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// One line of a summary; a line that starts with a bullet is indented.
+class _Line extends StatelessWidget {
+  const _Line(this.line, {required this.locale, required this.style});
+
+  final String line;
+  final Locale locale;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!line.startsWith('• ')) {
+      return Text(
+        line,
+        locale: locale,
+        style: style.copyWith(fontWeight: FontWeight.w600),
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ExcludeSemantics(child: Text('•  ', style: style)),
+        Expanded(
+          child: Text(line.substring(2), locale: locale, style: style),
+        ),
+      ],
     );
   }
 }

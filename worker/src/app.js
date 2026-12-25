@@ -2,7 +2,7 @@ import { digest, parseLinks } from './digest.js';
 import { ApiError } from './sarvam.js';
 import { parseInput, summarize } from './summarize.js';
 
-const MAX_BODY = 100_000;
+const MAX_BODY = 200_000;
 
 const json = (status, body) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
