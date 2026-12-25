@@ -22,11 +22,9 @@ final class WorkerLessonService implements LessonService {
        _client = client,
        _reader = reader;
 
-  /// Below this the page's title and description are sent too.
-  static const _shortArticle = 200;
-
-  /// The Worker refuses less than this.
-  static const _minText = 40;
+  /// Below this the page's title and description are sent too; the Worker
+  /// refuses less than this.
+  static const _minText = 300;
 
   final Uri _endpoint;
   final http.Client _client;
@@ -87,7 +85,7 @@ final class WorkerLessonService implements LessonService {
     }
     final read = await _reader.read(url);
     final article = read ?? '';
-    final text = article.length >= _shortArticle
+    final text = article.length >= _minText
         ? article
         : [
             ?bookmark.title,

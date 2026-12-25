@@ -40,7 +40,7 @@ The card's **Summarise** button becomes **Learn**, and opens a full screen:
      because…"
     [ Hold to ask ]  [ Type ]  [ Open original ]
 
-**1. Listen.** The link is explained in spoken style in 3 to 5 minutes (shorter
+**1. Listen.** The link is explained in spoken style in 2 to 4 minutes (shorter
 for a short page): what it is about, the ideas in order with their reasons and
 examples, what to take away. It uses simple words, always: short sentences, one
 idea at a time, everyday examples, and any technical word explained the first

@@ -6,8 +6,8 @@ import { take } from '../src/quota.js';
 import { MAX_TEXT, parseInput } from '../src/source.js';
 
 const env = { SARVAM_API_KEY: 'test-key', SARVAM_MODEL: 'sarvam-105b' };
-const text = 'AI agents split a big task into small steps and do them in turn.';
-const good = 'TAGS: #AI, ai, Agents\n\nAgents work in small steps.\n\n- **Plan first.**';
+const text = 'AI agents split a big task into small steps and do them in turn. '.repeat(6).trim();
+const good = 'TAGS: #AI, ai, Agents.\n\nAgents work in small steps.\n\n- **Plan first.**';
 
 const post = (body, path = '/lesson') =>
   new Request(`https://w.example${path}`, {
@@ -71,6 +71,7 @@ describe('POST /lesson', () => {
     ['missing text', { title: 'T' }, 400, 'bad_request'],
     ['a non-string title', { title: 1, text }, 400, 'bad_request'],
     ['too little text', { text: 'short' }, 422, 'not_enough_text'],
+    ['a page not found', { text: 'Nothing was found at this location. Try a search?', lang: 'en' }, 422, 'not_enough_text'],
     ['a huge body', { text: 'a'.repeat(200_001) }, 413, 'too_large'],
   ]) {
     it(`refuses ${name} without using quota`, async () => {
@@ -278,6 +279,15 @@ describe('/lesson and /speak', () => {
       const { parts } = await response.json();
       assert.equal(parts.map((p) => p.text).join(' '), huge);
       assert.ok(parts.every((p) => p.text.length <= 600 && p.text.endsWith(sentence)));
+    }
+  });
+
+  it('never speaks the tag line, whatever its label', async () => {
+    for (const label of ['टैग्स', '**TAGS**', 'Tags']) {
+      const { response } = await call('/lesson', page, [reply.replace('TAGS', label)]);
+      const body = await response.json();
+      assert.deepEqual(body.parts.map((p) => p.text), paragraphs);
+      assert.deepEqual(body.tags, ['farming', 'maize']);
     }
   });
 

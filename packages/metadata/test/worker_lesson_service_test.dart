@@ -78,13 +78,13 @@ void main() {
     await make(() => jsonResponse(jsonEncode(reply()))).write(
       _bm(
         title: 'A long enough title',
-        description: 'And a description with more text',
+        description: 'And a description with more text. ' * 10,
       ),
       en,
     );
     expect(
       sent()['text'],
-      'A long enough title\nAnd a description with more text',
+      'A long enough title\n${'And a description with more text. ' * 10}',
     );
   });
 
