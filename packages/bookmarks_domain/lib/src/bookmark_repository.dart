@@ -24,6 +24,15 @@ abstract interface class BookmarkRepository {
     required MetadataPatch patch,
   });
 
+  /// Fills [Bookmark.summary] and [Bookmark.summaryHi] where null, sets the
+  /// attempt count, and sets the tags only if the bookmark has none, so a
+  /// user's own tags are never replaced. Same semantics as [setFavorite];
+  /// tags over the [setTags] limits are [InvalidInput].
+  Future<Result<void>> applySummary({
+    required String id,
+    required SummaryPatch patch,
+  });
+
   /// Sets [Bookmark.isFavorite]. Like every write here it is local-first
   /// (never waits on the server), bumps `updatedAt` only and keeps
   /// `createdAt` and every other field. [NotFound] if [id] does not exist.
@@ -90,6 +99,37 @@ InvalidInput? checkTagLimits(List<String> tags) {
     }
   }
   return null;
+}
+
+/// Fields written by summarising.
+final class SummaryPatch {
+  /// Creates a [SummaryPatch].
+  const SummaryPatch({
+    required this.attempts,
+    this.summary,
+    this.summaryHi,
+    this.tags = const [],
+  });
+
+  /// New attempt count.
+  final int attempts;
+
+  /// English summary to fill if currently null.
+  final String? summary;
+
+  /// Hindi summary to fill if currently null.
+  final String? summaryHi;
+
+  /// Normalised tags to set if there are none.
+  final List<String> tags;
+
+  /// What [b] becomes, `updatedAt` aside.
+  Bookmark applyTo(Bookmark b) => b.copyWith(
+    summary: b.summary ?? summary,
+    summaryHi: b.summaryHi ?? summaryHi,
+    summaryAttempts: attempts,
+    tags: b.tags.isEmpty ? tags : b.tags,
+  );
 }
 
 /// Fields written by enrichment.

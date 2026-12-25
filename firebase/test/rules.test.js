@@ -287,12 +287,18 @@ describe('field validation', () => {
   it('rejects metadataAttempts -1', () => reject({ metadataAttempts: -1 }));
   it('rejects non-int metadataAttempts', () => reject({ metadataAttempts: 2.5 }));
 
+  it('accepts summaryAttempts 10', () => accept({ summaryAttempts: 10 }));
+  it('rejects summaryAttempts 11', () => reject({ summaryAttempts: 11 }));
+  it('rejects non-int summaryAttempts', () => reject({ summaryAttempts: '1' }));
+
   // optional strings
   for (const [field, max] of [
     ['title', 300],
     ['description', 1000],
     ['siteName', 300],
     ['imageUrl', 2048],
+    ['summary', 1000],
+    ['summaryHi', 1000],
   ]) {
     it(`accepts ${field} of max length`, () => accept({ [field]: 'a'.repeat(max) }));
     it(`rejects ${field} over max length`, () => reject({ [field]: 'a'.repeat(max + 1) }));

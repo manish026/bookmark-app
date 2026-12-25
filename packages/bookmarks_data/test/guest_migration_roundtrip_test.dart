@@ -51,6 +51,12 @@ final class _FailingAfter implements BookmarkRepository {
     required MetadataPatch patch,
   }) => inner.applyMetadata(id: id, patch: patch);
   @override
+  Future<Result<void>> applySummary({
+    required String id,
+    required SummaryPatch patch,
+  }) => inner.applySummary(id: id, patch: patch);
+
+  @override
   Future<Result<void>> setFavorite(String id, bool value) =>
       inner.setFavorite(id, value);
   @override

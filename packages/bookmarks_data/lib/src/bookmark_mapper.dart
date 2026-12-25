@@ -17,6 +17,10 @@ abstract final class BookmarkMapper {
     if (bookmark.description != null) 'description': bookmark.description,
     if (bookmark.imageUrl != null) 'imageUrl': bookmark.imageUrl,
     if (bookmark.siteName != null) 'siteName': bookmark.siteName,
+    if (bookmark.summary != null) 'summary': bookmark.summary,
+    if (bookmark.summaryHi != null) 'summaryHi': bookmark.summaryHi,
+    if (bookmark.summaryAttempts > 0)
+      'summaryAttempts': bookmark.summaryAttempts,
     'metadataStatus': bookmark.metadataStatus.name,
     'metadataAttempts': bookmark.metadataAttempts,
     'status': bookmark.status.name,
@@ -53,6 +57,9 @@ abstract final class BookmarkMapper {
       description: _string(data['description']),
       imageUrl: _string(data['imageUrl']),
       siteName: _string(data['siteName']),
+      summary: _string(data['summary']),
+      summaryHi: _string(data['summaryHi']),
+      summaryAttempts: _int(data['summaryAttempts']) ?? 0,
       metadataStatus: _enum(
         MetadataStatus.values,
         data['metadataStatus'],

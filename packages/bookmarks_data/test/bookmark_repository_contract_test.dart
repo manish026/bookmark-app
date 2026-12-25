@@ -146,6 +146,54 @@ void main() {
         expect(r.failureOrNull, isA<NotFound>());
       });
 
+      test(
+        'applySummary fills only what is empty and survives storage',
+        () async {
+          await repo.upsert(_bm('a', createdAt: t0, title: 'T'));
+          const patch = SummaryPatch(
+            attempts: 1,
+            summary: 'Short.',
+            summaryHi: 'छोटा।',
+            tags: ['ai', 'agents'],
+          );
+          expect((await repo.applySummary(id: 'a', patch: patch)).isOk, isTrue);
+          var b = (await all()).single;
+          expect(b.summary, 'Short.');
+          expect(b.summaryHi, 'छोटा।');
+          expect(b.summaryAttempts, 1);
+          expect(b.tags, ['ai', 'agents']);
+          expect(b.title, 'T');
+          expect(b.createdAt, t0);
+          await repo.setTags('a', ['mine']);
+          await repo.applySummary(
+            id: 'a',
+            patch: const SummaryPatch(
+              attempts: 2,
+              summary: 'Other',
+              tags: ['other'],
+            ),
+          );
+          b = (await all()).single;
+          expect(b.summary, 'Short.');
+          expect(b.tags, ['mine']);
+          expect(b.summaryAttempts, 2);
+        },
+      );
+
+      test('applySummary checks the id and the tags', () async {
+        final missing = await repo.applySummary(
+          id: 'ghost',
+          patch: const SummaryPatch(attempts: 1),
+        );
+        expect(missing.failureOrNull, isA<NotFound>());
+        await repo.upsert(_bm('a', createdAt: t0));
+        final bad = await repo.applySummary(
+          id: 'a',
+          patch: SummaryPatch(attempts: 1, tags: ['x' * 41]),
+        );
+        expect(bad.failureOrNull, isA<InvalidInput>());
+      });
+
       test('delete removes; deleting a missing id is Ok', () async {
         await repo.upsert(_bm('a', createdAt: t0));
         expect((await repo.delete('a')).isOk, isTrue);

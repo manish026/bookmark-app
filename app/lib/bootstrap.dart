@@ -6,10 +6,12 @@ import 'package:bookmark_app/di/app_dependencies.dart';
 import 'package:bookmark_app/firebase_options.dart';
 import 'package:bookmark_app/share/share_intake.dart';
 import 'package:bookmarks_data/bookmarks_data.dart';
+import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:metadata/metadata.dart';
 
@@ -79,6 +81,7 @@ Future<AppDependencies> bootstrap({
     ),
     pendingQueue: SharedPreferencesPendingQueue(),
     nativeMetadataFetcher: () => HttpMetadataFetcher(createSafeHttpClient()),
+    nativeLinkSummarizer: () => linkSummarizerFor(config),
     bookmarkRepositoryFactory: (uid) => FirestoreBookmarkRepository(
       firestore,
       uid,
@@ -92,6 +95,19 @@ Future<AppDependencies> bootstrap({
     unsyncedAccountsStore: SharedPreferencesUnsyncedAccountsStore(),
     skippedGuestLinksStore: SharedPreferencesSkippedGuestLinksStore(),
     clearLocalCache: () => FirestoreBootstrap.clearLocalCache(firestore),
+  );
+}
+
+/// The summary service client for [config]; null when no valid URL is set.
+LinkSummarizer? linkSummarizerFor(AppConfig config) {
+  final url = Uri.tryParse(config.summaryApiUrl ?? '');
+  if (url == null || url.host.isEmpty || !url.scheme.startsWith('http')) {
+    return null;
+  }
+  return WorkerLinkSummarizer(
+    endpoint: url,
+    client: http.Client(),
+    reader: HttpArticleReader(createSafeHttpClient()),
   );
 }
 

@@ -16,6 +16,7 @@ export 'src/providers.dart';
 export 'src/relative_time.dart';
 export 'src/sign_in_prompt_controller.dart';
 export 'src/sign_in_prompt_host.dart';
+export 'src/summary_runner.dart';
 export 'src/tag_editor_sheet.dart';
 export 'src/theme/bookmark_palette.dart';
 export 'src/theme/bookmark_text.dart';

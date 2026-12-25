@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { handle } from '../src/app.js';
+import { take } from '../src/quota.js';
+import { MAX_TEXT, parseInput, parseReply } from '../src/summarize.js';
+
+const env = { SARVAM_API_KEY: 'test-key', SARVAM_MODEL: 'sarvam-105b' };
+const text = 'AI agents split a big task into small steps and do them in turn.';
+const good = {
+  summary_en: 'Agents work in small steps.',
+  summary_hi: 'एजेंट छोटे चरणों में काम करते हैं।',
+  tags: ['#AI', 'ai', 'Agents'],
+};
+
+const post = (body, path = '/summarize') =>
+  new Request(`https://w.example${path}`, {
+    method: 'POST',
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+    headers: { 'cf-connecting-ip': '203.0.113.9' },
+  });
+
+function setup({ reply = good, status = 200, allowed = true, fail } = {}) {
+  const calls = [];
+  const clients = [];
+  return {
+    calls,
+    clients,
+    deps: {
+      allow: async (c) => (clients.push(c), allowed),
+      fetcher: async (url, init) => {
+        calls.push({ url, init, body: JSON.parse(init.body) });
+        if (fail) throw new TypeError('network');
+        return Response.json(
+          { choices: [{ message: { content: JSON.stringify(reply) } }] },
+          { status },
+        );
+      },
+    },
+  };
+}
+
+async function check(response, status, body) {
+  assert.equal(response.status, status);
+  assert.deepEqual(await response.json(), body);
+}
+
+describe('POST /summarize', () => {
+  it('returns both summaries and clean tags', async () => {
+    const s = setup();
+    await check(await handle(post({ title: 'T', text }), env, s.deps), 200, {
+      summary: { en: good.summary_en, hi: good.summary_hi },
+      tags: ['ai', 'agents'],
+    });
+    assert.deepEqual(s.clients, ['203.0.113.9']);
+    const { url, init, body } = s.calls[0];
+    assert.equal(url, 'https://api.sarvam.ai/v1/chat/completions');
+    assert.equal(init.headers['api-subscription-key'], 'test-key');
+    assert.equal(body.model, 'sarvam-105b');
+    assert.equal(body.reasoning_effort, null);
+    assert.deepEqual(JSON.parse(body.messages[1].content), { title: 'T', text });
+  });
+
+  it('refuses over the daily limit without calling the model', async () => {
+    const s = setup({ allowed: false });
+    await check(await handle(post({ text }), env, s.deps), 429, { error: 'daily_limit' });
+    assert.equal(s.calls.length, 0);
+  });
+
+  for (const [name, body, status, error] of [
+    ['invalid JSON', '{', 400, 'bad_request'],
+    ['null', 'null', 400, 'bad_request'],
+    ['a list', [], 400, 'bad_request'],
+    ['missing text', { title: 'T' }, 400, 'bad_request'],
+    ['a non-string title', { title: 1, text }, 400, 'bad_request'],
+    ['too little text', { text: 'short' }, 422, 'not_enough_text'],
+    ['a huge body', { text: 'a'.repeat(100_001) }, 413, 'too_large'],
+  ]) {
+    it(`refuses ${name} without using quota`, async () => {
+      const s = setup();
+      await check(await handle(post(body), env, s.deps), status, { error });
+      assert.equal(s.clients.length, 0);
+      assert.equal(s.calls.length, 0);
+    });
+  }
+
+  for (const [name, options, status, error] of [
+    ['a model rate limit', { status: 429 }, 503, 'model_busy'],
+    ['a refused key', { status: 403 }, 502, 'model_error'],
+    ['a network error', { fail: true }, 504, 'model_unreachable'],
+    ['an unusable reply', { reply: { tags: [] } }, 502, 'bad_model_reply'],
+  ]) {
+    it(`reports ${name}`, async () => {
+      await check(await handle(post({ text }), env, setup(options).deps), status, { error });
+    });
+  }
+
+  it('says so when no key is set', async () => {
+    await check(await handle(post({ text }), {}, setup().deps), 503, { error: 'not_configured' });
+  });
+});
+
+it('other paths and methods are refused', async () => {
+  const { deps } = setup();
+  assert.equal((await handle(post({}, '/x'), env, deps)).status, 404);
+  assert.equal((await handle(new Request('https://w.example/summarize'), env, deps)).status, 405);
+  assert.equal((await handle(new Request('https://w.example/health'), env, deps)).status, 200);
+});
+
+describe('parseInput', () => {
+  it('cuts long text and never leaves half an emoji', () => {
+    const out = parseInput({ text: 'a'.repeat(MAX_TEXT - 1) + '😀' });
+    assert.equal(out.text.length, MAX_TEXT);
+    assert.ok(out.text.isWellFormed());
+  });
+});
+
+describe('parseReply', () => {
+  it('accepts a fenced reply', () => {
+    assert.equal(parseReply('```json\n' + JSON.stringify(good) + '\n```').tags.length, 2);
+  });
+  it('drops a Hindi summary that is not Hindi', () => {
+    assert.equal(parseReply(JSON.stringify({ ...good, summary_hi: 'Agents' })).summary.hi, null);
+  });
+  it('drops bad tags and keeps at most four', () => {
+    const tags = ['', 3, 'x'.repeat(41), 'a', 'b', 'c', 'd', 'e'];
+    assert.deepEqual(parseReply(JSON.stringify({ ...good, tags })).tags, ['a', 'b', 'c', 'd']);
+  });
+  for (const bad of [null, 'no', '[]', '{"summary_en":""}', JSON.stringify({ ...good, summary_en: 'x'.repeat(601) })]) {
+    it(`refuses ${String(bad).slice(0, 20)}`, () => {
+      assert.throws(() => parseReply(bad), { code: 'bad_model_reply' });
+    });
+  }
+});
+
+describe('take', () => {
+  const limits = { total: 3, perClient: 2 };
+  it('limits each client and the total, and resets the next day', () => {
+    let c = take(undefined, 'd1', 'a', limits);
+    c = take(c, 'd1', 'a', limits);
+    assert.equal(take(c, 'd1', 'a', limits), null);
+    c = take(c, 'd1', 'b', limits);
+    assert.equal(c.total, 3);
+    assert.equal(take(c, 'd1', 'c', limits), null);
+    assert.deepEqual(take(c, 'd2', 'a', limits), { day: 'd2', total: 1, clients: { a: 1 } });
+  });
+});

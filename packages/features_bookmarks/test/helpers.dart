@@ -108,10 +108,15 @@ class Harness {
   final opener = FakeUrlOpener();
   static const uid = 'u1';
 
-  Widget app(Widget home, {ThemeData? theme}) => ProviderScope(
+  Widget app(
+    Widget home, {
+    ThemeData? theme,
+    LinkSummarizer? summarizer,
+  }) => ProviderScope(
     overrides: [
       bookmarkRepositoryProvider.overrideWithValue(repo),
       metadataFetcherProvider.overrideWithValue(fetcher),
+      linkSummarizerProvider.overrideWithValue(summarizer),
       pendingQueueProvider.overrideWithValue(queue),
       currentUidProvider.overrideWithValue(uid),
       signOutSafelyProvider.overrideWithValue(

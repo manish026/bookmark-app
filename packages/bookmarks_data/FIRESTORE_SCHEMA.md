@@ -19,6 +19,9 @@ stored as a field.
 | `description` | string | no | omit when unknown |
 | `imageUrl` | string | no | omit when unknown |
 | `siteName` | string | no | omit when unknown |
+| `summary` | string | no | machine-written English summary, <= 1000 chars; omit when unknown. Extension never writes it |
+| `summaryHi` | string | no | the same in Hindi, <= 1000 chars |
+| `summaryAttempts` | integer | no | 0..10, omit when 0; the app stops at 3 |
 | `metadataStatus` | string | yes | `pending`, `complete`, `partial`, `failed`. Extension writes `pending` |
 | `metadataAttempts` | integer | yes | starts at `0` |
 | `status` | string | yes | `unread` (extension writes `unread`), `read`, `archived`. Mutable |

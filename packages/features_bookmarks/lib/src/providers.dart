@@ -16,6 +16,9 @@ final metadataFetcherProvider = Provider<MetadataFetcher>(
   (ref) => _unimplemented('metadataFetcherProvider'),
 );
 
+/// Seam: writes summaries; null (the default) turns them off.
+final linkSummarizerProvider = Provider<LinkSummarizer?>((ref) => null);
+
 /// Seam: the app overrides this with its pending queue.
 final pendingQueueProvider = Provider<PendingQueue>(
   (ref) => _unimplemented('pendingQueueProvider'),
@@ -84,6 +87,17 @@ final enrichPendingProvider = Provider<EnrichPendingBookmarks>(
   ),
   dependencies: [bookmarkRepositoryProvider, metadataFetcherProvider],
 );
+
+/// Null when summaries are off.
+final summarizeBookmarksProvider = Provider<SummarizeBookmarks?>((ref) {
+  final summarizer = ref.watch(linkSummarizerProvider);
+  return summarizer == null
+      ? null
+      : SummarizeBookmarks(
+          repository: ref.watch(bookmarkRepositoryProvider),
+          summarizer: summarizer,
+        );
+}, dependencies: [bookmarkRepositoryProvider, linkSummarizerProvider]);
 
 /// Number of bookmarks requested from the stream; grows by [pageSize].
 const pageSize = 50;

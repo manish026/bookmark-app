@@ -158,6 +158,12 @@ class BookmarkCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (!_pending && bookmark.summary != null)
+                  _Summary(
+                    key: ValueKey('summary-${bookmark.id}'),
+                    en: bookmark.summary!,
+                    hi: bookmark.summaryHi,
+                  ),
                 _ActionRow(
                   favorite: bookmark.isFavorite,
                   archived: _archived,
@@ -241,6 +247,71 @@ class _Body extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The summary with a switch between English and Hindi. Starts in Hindi when
+/// the device does.
+class _Summary extends StatefulWidget {
+  const _Summary({required this.en, required this.hi, super.key});
+
+  final String en;
+  final String? hi;
+
+  @override
+  State<_Summary> createState() => _SummaryState();
+}
+
+class _SummaryState extends State<_Summary> {
+  bool? _picked;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BookmarkPalette.of(context);
+    final hi = widget.hi;
+    final hindi =
+        hi != null &&
+        (_picked ?? Localizations.maybeLocaleOf(context)?.languageCode == 'hi');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome, size: 14, color: palette.accentText),
+              const SizedBox(width: 6),
+              Text(
+                'Summary',
+                style: sansStyle(
+                  12,
+                  height: 16,
+                  weight: FontWeight.w600,
+                  color: palette.accentText,
+                ),
+              ),
+              const Spacer(),
+              if (hi != null)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: minTapTarget,
+                    foregroundColor: palette.accentText,
+                  ),
+                  onPressed: () => setState(() => _picked = !hindi),
+                  child: Text(hindi ? 'English' : 'हिन्दी'),
+                )
+              else
+                SizedBox(height: minTapTarget.height),
+            ],
+          ),
+          Text(
+            hindi ? hi : widget.en,
+            locale: Locale(hindi ? 'hi' : 'en'),
+            style: sansStyle(14, height: 21, color: palette.titleText),
+          ),
+        ],
+      ),
     );
   }
 }

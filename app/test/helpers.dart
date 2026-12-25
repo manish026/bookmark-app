@@ -51,6 +51,12 @@ class CountingRepository implements BookmarkRepository {
   }) => _inner.applyMetadata(id: id, patch: patch);
 
   @override
+  Future<Result<void>> applySummary({
+    required String id,
+    required SummaryPatch patch,
+  }) => _inner.applySummary(id: id, patch: patch);
+
+  @override
   Future<Result<void>> setFavorite(String id, bool value) =>
       _inner.setFavorite(id, value);
 

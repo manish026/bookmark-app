@@ -131,6 +131,16 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
   }
 
   @override
+  Future<Result<void>> applySummary({
+    required String id,
+    required SummaryPatch patch,
+  }) async {
+    final invalid = checkTagLimits(patch.tags);
+    if (invalid != null) return Result.err(invalid);
+    return _set(id, patch.applyTo);
+  }
+
+  @override
   Future<Result<void>> setFavorite(String id, bool value) =>
       _set(id, (b) => b.copyWith(isFavorite: value));
 
@@ -436,6 +446,21 @@ class FakeMetadataFetcher implements MetadataFetcher {
   Future<Result<Metadata>> fetch(Uri url) async {
     calls.add(url);
     return _scripted[url.toString()] ?? fallback;
+  }
+}
+
+/// [LinkSummarizer] with a settable result.
+class FakeLinkSummarizer implements LinkSummarizer {
+  /// Result of every call.
+  Result<LinkSummary> fallback = const Result.err(Offline('not scripted'));
+
+  /// Every bookmark summarised, in order.
+  final calls = <Bookmark>[];
+
+  @override
+  Future<Result<LinkSummary>> summarize(Bookmark bookmark) async {
+    calls.add(bookmark);
+    return fallback;
   }
 }
 

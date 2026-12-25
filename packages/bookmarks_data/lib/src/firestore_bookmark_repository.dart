@@ -184,6 +184,40 @@ final class FirestoreBookmarkRepository
   }
 
   @override
+  Future<Result<void>> applySummary({
+    required String id,
+    required SummaryPatch patch,
+  }) async {
+    final invalid = checkTagLimits(patch.tags);
+    if (invalid != null) return Result.err(invalid);
+    try {
+      final ref = _col.doc(id);
+      final doc = await _cachedDoc(ref) ?? await _getDoc(ref);
+      final before = doc == null ? null : _parse(doc);
+      if (before == null) {
+        return const Result.err(NotFound('Bookmark not found'));
+      }
+      // Only the fields that change, so a concurrent edit is not undone.
+      await _write(
+        id,
+        ref.update({
+          if (before.summary == null && patch.summary != null)
+            'summary': patch.summary,
+          if (before.summaryHi == null && patch.summaryHi != null)
+            'summaryHi': patch.summaryHi,
+          if (before.tags.isEmpty && patch.tags.isNotEmpty)
+            'tags': List<String>.of(patch.tags),
+          'summaryAttempts': patch.attempts,
+          'updatedAt': Timestamp.fromDate(_now()),
+        }),
+      );
+      return const Result.ok(null);
+    } on Object catch (e) {
+      return Result.err(mapFirestoreError(e));
+    }
+  }
+
+  @override
   Future<Result<void>> setFavorite(String id, bool value) =>
       _setField(id, 'isFavorite', value ? true : FieldValue.delete());
 

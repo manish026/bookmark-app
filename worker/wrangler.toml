@@ -1,0 +1,20 @@
+name = "bookmark-ai"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+# Never log request bodies: they hold the text of saved pages.
+
+[vars]
+SARVAM_MODEL = "sarvam-105b"
+# Requests per UTC day. The total is what protects the Sarvam credits.
+DAILY_TOTAL = "500"
+DAILY_PER_CLIENT = "60"
+
+# The Sarvam key is a secret, never a var: npx wrangler secret put SARVAM_API_KEY
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "Quota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Quota"]

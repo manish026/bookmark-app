@@ -1,0 +1,92 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:bookmarks_domain/bookmarks_domain.dart';
+import 'package:core/core.dart';
+import 'package:http/http.dart' as http;
+import 'package:metadata/src/article_reader.dart';
+
+/// [LinkSummarizer] over the project's Cloudflare Worker (`worker/`), which
+/// holds the model key. The app sends the page's title and public text.
+final class WorkerLinkSummarizer implements LinkSummarizer {
+  /// Creates a summarizer for the Worker at [endpoint] (its base URL).
+  WorkerLinkSummarizer({
+    required Uri endpoint,
+    required http.Client client,
+    required ArticleReader reader,
+    this.timeout = const Duration(seconds: 60),
+  }) : _url = endpoint.resolve('/summarize'),
+       _client = client,
+       _reader = reader;
+
+  /// Below this the page's title and description are sent instead.
+  static const _shortArticle = 200;
+
+  /// The Worker refuses less than this.
+  static const _minText = 40;
+
+  final Uri _url;
+  final http.Client _client;
+  final ArticleReader _reader;
+
+  /// Time budget for the service's answer.
+  final Duration timeout;
+
+  @override
+  Future<Result<LinkSummary>> summarize(Bookmark bookmark) async {
+    try {
+      final article =
+          await _reader.read(Uri.parse(bookmark.normalizedUrl)) ?? '';
+      final text = article.length >= _shortArticle
+          ? article
+          : [
+              ?bookmark.title,
+              ?bookmark.description,
+              if (article.isNotEmpty) article,
+            ].join('\n');
+      if (text.trim().length < _minText) {
+        return const Result.err(InvalidInput('Not enough text'));
+      }
+      final response = await _client
+          .post(
+            _url,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+            body: jsonEncode({'title': bookmark.title ?? '', 'text': text}),
+          )
+          .timeout(timeout);
+      return switch (response.statusCode) {
+        200 => _parse(utf8.decode(response.bodyBytes)),
+        422 => const Result.err(InvalidInput('Not enough text')),
+        429 || 503 || 504 => const Result.err(Offline('Summaries are busy')),
+        final code => Result.err(Unknown('Summary service: $code')),
+      };
+    } on TimeoutException {
+      return const Result.err(Offline('Summary service timed out'));
+    } on http.ClientException {
+      return const Result.err(Offline('Summary service unreachable'));
+    } on Object catch (e) {
+      return Result.err(Unknown('Summary failed: ${e.runtimeType}'));
+    }
+  }
+
+  Result<LinkSummary> _parse(String body) {
+    if (jsonDecode(body)
+        case {
+              'summary':
+                  {'en': final String en} && final Map<String, Object?> summary,
+            } &&
+            final Map<String, Object?> reply
+        when en.isNotEmpty) {
+      final hi = summary['hi'];
+      final tags = reply['tags'];
+      return Result.ok(
+        LinkSummary(
+          en: en,
+          hi: hi is String && hi.isNotEmpty ? hi : null,
+          tags: tags is List<Object?> ? tags.whereType<String>().toList() : [],
+        ),
+      );
+    }
+    return const Result.err(Unknown('Unexpected summary reply'));
+  }
+}

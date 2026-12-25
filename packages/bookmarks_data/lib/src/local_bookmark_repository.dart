@@ -192,6 +192,16 @@ final class LocalBookmarkRepository implements BookmarkRepository {
   });
 
   @override
+  Future<Result<void>> applySummary({
+    required String id,
+    required SummaryPatch patch,
+  }) async {
+    final invalid = checkTagLimits(patch.tags);
+    if (invalid != null) return Result.err(invalid);
+    return _set(id, patch.applyTo);
+  }
+
+  @override
   Future<Result<void>> setFavorite(String id, bool value) =>
       _set(id, (b) => b.copyWith(isFavorite: value));
 

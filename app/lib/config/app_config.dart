@@ -11,6 +11,7 @@ class AppConfig {
     this.googleClientId,
     this.googleServerClientId,
     this.keychainGroup,
+    this.summaryApiUrl,
   });
 
   /// Reads every value from `--dart-define`. Empty strings mean "unset".
@@ -37,7 +38,13 @@ class AppConfig {
           : const String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID'),
       keychainGroup = const String.fromEnvironment('KEYCHAIN_GROUP') == ''
           ? null
-          : const String.fromEnvironment('KEYCHAIN_GROUP');
+          : const String.fromEnvironment('KEYCHAIN_GROUP'),
+      summaryApiUrl = const String.fromEnvironment('SUMMARY_API_URL') == ''
+          ? null
+          : const String.fromEnvironment('SUMMARY_API_URL');
+
+  /// Base URL of the summary Worker (`worker/`); null turns summaries off.
+  final String? summaryApiUrl;
 
   /// Point Auth and Firestore at the local Firebase emulators.
   final bool useEmulator;

@@ -19,6 +19,7 @@ class AppDependencies {
     required this.unsyncedAccountsStore,
     required this.skippedGuestLinksStore,
     this.shareIntake,
+    this.linkSummarizer,
     this.enrichmentEnabled = true,
     this.fetchMetadata = true,
     this.clearLocalCache = _noop,
@@ -37,6 +38,7 @@ class AppDependencies {
     required MetadataFetcher Function() nativeMetadataFetcher,
     required BookmarkRepositoryFactory bookmarkRepositoryFactory,
     required ShareIntake Function() shareIntake,
+    LinkSummarizer? Function()? nativeLinkSummarizer,
     required BookmarkRepository localBookmarkRepository,
     required PromptStateStore promptStateStore,
     required UnsyncedAccountsStore unsyncedAccountsStore,
@@ -54,6 +56,7 @@ class AppDependencies {
         unsyncedAccountsStore: unsyncedAccountsStore,
         skippedGuestLinksStore: skippedGuestLinksStore,
         shareIntake: shareIntake(),
+        linkSummarizer: nativeLinkSummarizer?.call(),
         clearLocalCache: clearLocalCache,
       );
     }
@@ -80,6 +83,10 @@ class AppDependencies {
 
   /// Link-preview fetcher.
   final MetadataFetcher metadataFetcher;
+
+  /// Writes summaries; null when no service is configured, and on web, which
+  /// cannot read other sites' pages.
+  final LinkSummarizer? linkSummarizer;
 
   /// Called only for a signed-in uid, inside the signed-in scope. Never
   /// called in guest mode.
