@@ -58,15 +58,6 @@ void main() {
     expect(agents.last, startsWith('Mozilla/'));
   });
 
-  test('reads a YouTube description', () async {
-    final text = await reader(
-      htmlResponse(
-        r'<script>var x = {"shortDescription":"Line \"one\"\nTwo"};</script>',
-      ),
-    ).read(Uri.parse('https://www.youtube.com/watch?v=1'));
-    expect(text, 'Line "one" Two');
-  });
-
   test('empty for other content; null for errors, private addresses', () async {
     expect(
       await reader(

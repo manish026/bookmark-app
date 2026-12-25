@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' show parse;
 import 'package:http/http.dart' as http;
@@ -7,8 +5,6 @@ import 'package:metadata/src/host_check.dart';
 import 'package:metadata/src/http_metadata_fetcher.dart';
 import 'package:metadata/src/safe_client.dart';
 import 'package:metadata/src/safe_getter.dart';
-import 'package:metadata/src/strategies/youtube_strategy.dart';
-import 'package:metadata/src/text_clean.dart';
 import 'package:metadata/src/url_safety.dart';
 
 /// Most characters of a page kept for summarising (the service's own cap).
@@ -57,20 +53,10 @@ final class HttpArticleReader implements ArticleReader {
       if (page == null) return null;
       final type = page.contentType?.toLowerCase() ?? 'text/html';
       if (!type.contains('html')) return '';
-      return const YouTubeStrategy().appliesTo(url)
-          ? _videoDescription(page.body)
-          : _article(page.body);
+      return _article(page.body);
     } on Object {
       return null;
     }
-  }
-
-  /// A YouTube page has no article; its player data holds the description.
-  static String _videoDescription(String body) {
-    final match = RegExp(r'"shortDescription":("(?:[^"\\]|\\.)*")')
-        .firstMatch(body);
-    if (match == null) return '';
-    return cleanText(asString(jsonDecode(match[1]!)), maxArticleLength) ?? '';
   }
 
   static String _article(String body) {

@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 String summaryFailureMessage(Failure failure, BookmarkSource source) =>
     switch (failure) {
       InvalidInput() when source == BookmarkSource.youtube =>
-        'This video has no description to summarise.',
+        "Couldn't find any speech to summarise in this video.",
       InvalidInput() => "This page doesn't have enough text to summarise.",
       Offline() =>
         "Couldn't get a summary right now. Check your connection or try "
@@ -91,9 +91,8 @@ class _SummarySheetState extends ConsumerState<SummarySheet> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  // YouTube does not give apps a video's subtitles.
                   bookmark.source == BookmarkSource.youtube
-                      ? 'Summary of the description'
+                      ? 'Summary of the video'
                       : 'Summary',
                   style: sansStyle(
                     13,

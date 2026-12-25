@@ -7,14 +7,15 @@ import 'package:http/http.dart' as http;
 import 'package:metadata/src/article_reader.dart';
 
 /// [LinkSummarizer] over the project's Cloudflare Worker (`worker/`), which
-/// holds the model key. The app sends the page's title and public text.
+/// holds the model keys. The app sends the page's title and public text, or a
+/// YouTube video's id: the Worker has its transcript read.
 final class WorkerLinkSummarizer implements LinkSummarizer {
   /// Creates a summarizer for the Worker at [endpoint] (its base URL).
   WorkerLinkSummarizer({
     required Uri endpoint,
     required http.Client client,
     required ArticleReader reader,
-    this.timeout = const Duration(seconds: 60),
+    this.timeout = const Duration(seconds: 100),
   }) : _url = endpoint.resolve('/summarize'),
        _client = client,
        _reader = reader;
@@ -35,34 +36,36 @@ final class WorkerLinkSummarizer implements LinkSummarizer {
   @override
   Future<Result<LinkSummary>> summarize(Bookmark bookmark) async {
     try {
-      final read = await _reader.read(Uri.parse(bookmark.normalizedUrl));
-      final article = read ?? '';
-      // A video's title and channel say too little: a summary made from them
-      // would be a guess.
-      final guess =
-          bookmark.source == BookmarkSource.youtube &&
-          article.length < _minText;
-      final text = guess
-          ? ''
-          : article.length >= _shortArticle
-          ? article
-          : [
-              ?bookmark.title,
-              ?bookmark.description,
-              if (article.isNotEmpty) article,
-            ].join('\n');
-      if (text.trim().length < _minText) {
-        // A page that did not load may load next time; one that did load and
-        // is this short will not get longer.
-        return read == null
-            ? const Result.err(Unknown('Page could not be read'))
-            : const Result.err(InvalidInput('Not enough text'));
+      final Map<String, Object?> source;
+      if (bookmark.source == BookmarkSource.youtube) {
+        final video = youTubeVideoId(Uri.parse(bookmark.normalizedUrl));
+        // A channel or playlist says nothing itself.
+        if (video == null) return const Result.err(InvalidInput('No video'));
+        source = {'video': video};
+      } else {
+        final read = await _reader.read(Uri.parse(bookmark.normalizedUrl));
+        final article = read ?? '';
+        final text = article.length >= _shortArticle
+            ? article
+            : [
+                ?bookmark.title,
+                ?bookmark.description,
+                if (article.isNotEmpty) article,
+              ].join('\n');
+        if (text.trim().length < _minText) {
+          // A page that did not load may load next time; one that did load
+          // and is this short will not get longer.
+          return read == null
+              ? const Result.err(Unknown('Page could not be read'))
+              : const Result.err(InvalidInput('Not enough text'));
+        }
+        source = {'text': text};
       }
       final response = await _client
           .post(
             _url,
             headers: {'content-type': 'application/json; charset=utf-8'},
-            body: jsonEncode({'title': bookmark.title ?? '', 'text': text}),
+            body: jsonEncode({'title': bookmark.title ?? '', ...source}),
           )
           .timeout(timeout);
       return switch (response.statusCode) {
@@ -100,4 +103,16 @@ final class WorkerLinkSummarizer implements LinkSummarizer {
     }
     return const Result.err(Unknown('Unexpected summary reply'));
   }
+}
+
+/// The id of the video at [url], in any of YouTube's address forms.
+String? youTubeVideoId(Uri url) {
+  final path = url.pathSegments;
+  final id = switch (path) {
+    ['watch'] => url.queryParameters['v'],
+    ['shorts' || 'live' || 'embed', final id, ...] => id,
+    [final id] when url.host == 'youtu.be' => id,
+    _ => null,
+  };
+  return id != null && RegExp(r'^[\w-]{11}$').hasMatch(id) ? id : null;
 }

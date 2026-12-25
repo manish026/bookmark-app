@@ -9,6 +9,11 @@ Sarvam key, so the key is never in the app.
 {"summary": {"en": "…", "hi": "…"}, "tags": ["ai", "agents"]}
 ```
 
+For a YouTube video send `{"title": "…", "video": "<11-character id>"}`: Google's
+Gemini writes notes from the transcript, and Sarvam summarises them. 422
+`no_transcript` means the video has no speech or cannot be read. Google gets only
+the public video address.
+
 `POST /digest` with `{"links": [{"title": "…", "text": "…"}]}` (at most 40)
 groups them by topic in one model call. `links` are positions in the request:
 
@@ -41,6 +46,7 @@ npm run dev
 npx wrangler login
 npx wrangler deploy
 npx wrangler secret put SARVAM_API_KEY    # paste the key when asked
+npx wrangler secret put GEMINI_API_KEY    # YouTube videos; aistudio.google.com/apikey
 ```
 
 Then build the app with the URL that `deploy` prints:

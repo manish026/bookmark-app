@@ -28,9 +28,11 @@ so a summary is now written only when the user asks.
 2. The card has a **Summarise** button. It opens `SummarySheet`, which runs
    `SummarizeBookmark`.
 3. `HttpArticleReader` reads the public text, at most 40,000 characters. With
-   little text, the title and description are used. For a video it reads the
-   description: YouTube returns empty subtitle files to apps, so the sheet says
-   the summary is of the description, and a video without one gets no summary.
+   little text, the title and description are used. A
+   YouTube video is different: YouTube gives apps no subtitles, so the app sends
+   the video id, Gemini (Google's API reads public videos) writes notes from the
+   transcript, and Sarvam summarises those. No speech, no summary; the title is
+   never used to guess.
 4. `WorkerLinkSummarizer` posts it to `/summarize`. Sarvam-105B returns the
    main message and 3 to 5 concrete points in both languages, and 2 to 4 tags,
    as JSON, which the Worker checks. An error or login page is refused. Points

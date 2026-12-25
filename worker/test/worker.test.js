@@ -202,3 +202,61 @@ describe('POST /digest', () => {
     assert.throws(() => parseDigest('{"topics":[]}', 1), { code: 'bad_model_reply' });
   });
 });
+
+describe('a YouTube video', () => {
+  const video = 'aircAruvnKk';
+  const keys = { ...env, GEMINI_API_KEY: 'g-key' };
+  const notes = 'The speaker explains layers. '.repeat(10);
+  const run = async (answers, body = { title: 'T', video }, e = keys) => {
+    const calls = [];
+    const fetcher = async (url, init) => {
+      calls.push({ url, init, body: JSON.parse(init.body) });
+      if (url.includes('sarvam')) {
+        return Response.json({ choices: [{ message: { content: JSON.stringify(good) } }] });
+      }
+      const [status, text] = answers.shift();
+      return Response.json(
+        status === 200 ? { candidates: [{ content: { parts: [{ text }] } }] } : { error: { message: text } },
+        { status },
+      );
+    };
+    const response = await handle(post(body), e, { allow: async () => true, fetcher });
+    return { status: response.status, body: await response.json(), calls };
+  };
+
+  it('is summarised from its transcript', async () => {
+    const { status, calls } = await run([[200, notes]]);
+    assert.equal(status, 200);
+    const [gemini, sarvam] = calls;
+    assert.equal(gemini.init.headers['x-goog-api-key'], 'g-key');
+    assert.ok(!gemini.url.includes('g-key'));
+    const [part] = gemini.body.contents[0].parts;
+    assert.equal(part.fileData.fileUri, `https://www.youtube.com/watch?v=${video}`);
+    assert.deepEqual(part.videoMetadata.contentLayers, ['TRANSCRIPT']);
+    assert.equal(JSON.parse(sarvam.body.messages[1].content).text, notes.trim());
+  });
+
+  it('tries the next model when one is busy', async () => {
+    const { status, calls } = await run([[503, 'busy'], [200, notes]]);
+    assert.equal(status, 200);
+    assert.notEqual(calls[0].url, calls[1].url);
+  });
+
+  for (const [name, answers, status, error] of [
+    ['no speech', [[200, 'NONE']], 422, 'no_transcript'],
+    ['a private video', [[403, 'no permission']], 422, 'no_transcript'],
+    ['a refused key', [[400, 'API_KEY_INVALID']], 502, 'model_error'],
+    ['two busy models', [[503, ''], [429, '']], 503, 'model_busy'],
+  ]) {
+    it(`reports ${name} without asking Sarvam`, async () => {
+      const out = await run(answers);
+      assert.deepEqual([out.status, out.body], [status, { error }]);
+      assert.ok(!out.calls.some((c) => c.url.includes('sarvam')));
+    });
+  }
+
+  it('needs a real id and a key', async () => {
+    assert.equal((await run([], { video: '../../x' })).status, 400);
+    assert.equal((await run([], { video }, env)).status, 503);
+  });
+});

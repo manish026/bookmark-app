@@ -102,8 +102,8 @@ void main() {
       makeBookmark('a', title: 'T', source: BookmarkSource.youtube),
     );
     await tap(tester, 'Summarise');
-    expect(find.text('Summary of the description'), findsOneWidget);
-    expect(find.textContaining('no description'), findsOneWidget);
+    expect(find.text('Summary of the video'), findsOneWidget);
+    expect(find.textContaining('any speech'), findsOneWidget);
     expect(find.text('Try again'), findsNothing);
   });
 

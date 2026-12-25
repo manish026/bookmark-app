@@ -20,10 +20,11 @@ Bookmark _bm({
   String? title,
   String? description,
   BookmarkSource source = BookmarkSource.web,
+  String url = 'https://example.com/a',
 }) => Bookmark(
   id: 'a',
-  url: 'https://example.com/a',
-  normalizedUrl: 'https://example.com/a',
+  url: url,
+  normalizedUrl: url,
   source: source,
   title: title,
   description: description,
@@ -92,17 +93,38 @@ void main() {
     expect(requests, isEmpty);
   });
 
-  test('never guesses a video from its title', () async {
-    final r = await make(() => jsonResponse(jsonEncode(ok)), text: '')
-        .summarize(
-          _bm(
-            title: 'A long video title that says what it might be about',
-            description: 'Channel name',
-            source: BookmarkSource.youtube,
-          ),
-        );
-    expect(r.failureOrNull, isA<InvalidInput>());
-    expect(requests, isEmpty);
+  test(
+    'sends only the id of a video, and never guesses from its title',
+    () async {
+      Future<Result<LinkSummary>> run(String url) => make(
+        () => jsonResponse(jsonEncode(ok)),
+        text: article,
+      ).summarize(_bm(title: 'T', url: url, source: BookmarkSource.youtube));
+      expect(
+        (await run('https://www.youtube.com/watch?v=aircAruvnKk')).isOk,
+        isTrue,
+      );
+      expect(jsonDecode(requests.single.body), {
+        'title': 'T',
+        'video': 'aircAruvnKk',
+      });
+      final channel = await run('https://www.youtube.com/@3blue1brown');
+      expect(channel.failureOrNull, isA<InvalidInput>());
+      expect(requests, hasLength(1));
+    },
+  );
+
+  test('youTubeVideoId reads every address form', () {
+    for (final url in [
+      'https://www.youtube.com/watch?v=aircAruvnKk&t=3',
+      'https://youtu.be/aircAruvnKk?si=x',
+      'https://youtube.com/shorts/aircAruvnKk',
+      'https://www.youtube.com/live/aircAruvnKk',
+    ]) {
+      expect(youTubeVideoId(Uri.parse(url)), 'aircAruvnKk', reason: url);
+    }
+    expect(youTubeVideoId(Uri.parse('https://youtu.be/short')), isNull);
+    expect(youTubeVideoId(Uri.parse('https://www.youtube.com/')), isNull);
   });
 
   test('maps answers to failures', () async {
