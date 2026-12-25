@@ -12,6 +12,7 @@ import 'package:features_bookmarks/src/library_sections.dart';
 import 'package:features_bookmarks/src/link_actions.dart';
 import 'package:features_bookmarks/src/providers.dart';
 import 'package:features_bookmarks/src/sign_in_prompt_host.dart';
+import 'package:features_bookmarks/src/summary_sheet.dart';
 import 'package:features_bookmarks/src/tag_editor_sheet.dart';
 import 'package:features_bookmarks/src/theme/bookmark_palette.dart';
 import 'package:features_bookmarks/src/theme/bookmark_text.dart';
@@ -168,6 +169,8 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
         await _open(b);
       case CardAction.editTags:
         await TagEditorSheet.show(context, b);
+      case CardAction.summarize:
+        await SummarySheet.show(context, b);
       case CardAction.copyLink:
         await ref.read(clipboardWriterProvider).writeText(b.normalizedUrl);
         if (mounted) _message('Link copied');
@@ -345,6 +348,7 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
                   bookmark: b,
                   now: now,
                   accentSubtitle: index == 0,
+                  canSummarize: ref.watch(summarizeBookmarkProvider) != null,
                   onTap: () => _open(b),
                   onAction: (action) => _onCardAction(b, action),
                 ),

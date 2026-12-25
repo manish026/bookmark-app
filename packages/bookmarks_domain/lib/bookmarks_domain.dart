@@ -24,4 +24,4 @@ export 'src/usecases/set_favorite.dart';
 export 'src/usecases/set_tags.dart';
 export 'src/usecases/settle_signed_in_account.dart';
 export 'src/usecases/sign_out_safely.dart';
-export 'src/usecases/summarize_bookmarks.dart';
+export 'src/usecases/summarize_bookmark.dart';

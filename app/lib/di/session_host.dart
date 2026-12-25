@@ -327,7 +327,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
         sessionId: id,
         child: EnrichmentRunner(
           enabled: deps.enrichmentEnabled,
-          child: SummaryRunner(child: widget.child),
+          child: widget.child,
         ),
       ),
     );

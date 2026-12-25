@@ -75,7 +75,6 @@ final class Bookmark {
     this.siteName,
     this.summary,
     this.summaryHi,
-    this.summaryAttempts = 0,
     this.metadataAttempts = 0,
     this.isFavorite = false,
     List<String> tags = const [],
@@ -115,9 +114,6 @@ final class Bookmark {
   /// The same summary in Hindi.
   final String? summaryHi;
 
-  /// Number of summary attempts so far (caps retries).
-  final int summaryAttempts;
-
   /// Enrichment progress.
   final MetadataStatus metadataStatus;
 
@@ -154,7 +150,6 @@ final class Bookmark {
     String? siteName,
     String? summary,
     String? summaryHi,
-    int? summaryAttempts,
     MetadataStatus? metadataStatus,
     int? metadataAttempts,
     BookmarkStatus? status,
@@ -172,7 +167,6 @@ final class Bookmark {
     siteName: siteName ?? this.siteName,
     summary: summary ?? this.summary,
     summaryHi: summaryHi ?? this.summaryHi,
-    summaryAttempts: summaryAttempts ?? this.summaryAttempts,
     metadataStatus: metadataStatus ?? this.metadataStatus,
     metadataAttempts: metadataAttempts ?? this.metadataAttempts,
     status: status ?? this.status,
@@ -197,7 +191,6 @@ final class Bookmark {
       other.siteName == siteName &&
       other.summary == summary &&
       other.summaryHi == summaryHi &&
-      other.summaryAttempts == summaryAttempts &&
       other.metadataStatus == metadataStatus &&
       other.metadataAttempts == metadataAttempts &&
       other.status == status &&
@@ -228,7 +221,6 @@ final class Bookmark {
     siteName,
     summary,
     summaryHi,
-    summaryAttempts,
     metadataStatus,
     metadataAttempts,
     status,

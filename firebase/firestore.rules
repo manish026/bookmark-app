@@ -55,7 +55,7 @@ service cloud.firestore {
           'id', 'url', 'normalizedUrl', 'source', 'title', 'description',
           'imageUrl', 'siteName', 'metadataStatus', 'metadataAttempts',
           'status', 'createdAt', 'updatedAt', 'savedFrom', 'schemaVersion',
-          'isFavorite', 'tags', 'summary', 'summaryHi', 'summaryAttempts'
+          'isFavorite', 'tags', 'summary', 'summaryHi'
         ])
         && d.keys().hasAll([
           'url', 'normalizedUrl', 'source', 'metadataStatus', 'status',
@@ -76,9 +76,6 @@ service cloud.firestore {
         && (!('metadataAttempts' in d)
             || (d.metadataAttempts is int
                 && d.metadataAttempts >= 0 && d.metadataAttempts <= 10))
-        && (!('summaryAttempts' in d)
-            || (d.summaryAttempts is int
-                && d.summaryAttempts >= 0 && d.summaryAttempts <= 10))
         && optionalString(d, 'summary', 1000)
         && optionalString(d, 'summaryHi', 1000)
         && optionalString(d, 'title', 300)

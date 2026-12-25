@@ -207,7 +207,6 @@ final class FirestoreBookmarkRepository
             'summaryHi': patch.summaryHi,
           if (before.tags.isEmpty && patch.tags.isNotEmpty)
             'tags': List<String>.of(patch.tags),
-          'summaryAttempts': patch.attempts,
           'updatedAt': Timestamp.fromDate(_now()),
         }),
       );

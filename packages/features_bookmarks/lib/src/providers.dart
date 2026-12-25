@@ -89,11 +89,11 @@ final enrichPendingProvider = Provider<EnrichPendingBookmarks>(
 );
 
 /// Null when summaries are off.
-final summarizeBookmarksProvider = Provider<SummarizeBookmarks?>((ref) {
+final summarizeBookmarkProvider = Provider<SummarizeBookmark?>((ref) {
   final summarizer = ref.watch(linkSummarizerProvider);
   return summarizer == null
       ? null
-      : SummarizeBookmarks(
+      : SummarizeBookmark(
           repository: ref.watch(bookmarkRepositoryProvider),
           summarizer: summarizer,
         );

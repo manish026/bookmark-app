@@ -287,10 +287,6 @@ describe('field validation', () => {
   it('rejects metadataAttempts -1', () => reject({ metadataAttempts: -1 }));
   it('rejects non-int metadataAttempts', () => reject({ metadataAttempts: 2.5 }));
 
-  it('accepts summaryAttempts 10', () => accept({ summaryAttempts: 10 }));
-  it('rejects summaryAttempts 11', () => reject({ summaryAttempts: 11 }));
-  it('rejects non-int summaryAttempts', () => reject({ summaryAttempts: '1' }));
-
   // optional strings
   for (const [field, max] of [
     ['title', 300],

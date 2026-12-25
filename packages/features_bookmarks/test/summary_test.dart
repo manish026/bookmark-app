@@ -8,152 +8,100 @@ import 'package:material_ui/material_ui.dart';
 import 'helpers.dart';
 
 void main() {
-  group('card summary', () {
-    Future<void> show(WidgetTester tester, Bookmark b, {VoidCallback? onTap}) =>
-        tester.pumpWidget(
-          Harness().app(
-            Scaffold(
-              body: BookmarkCard(
-                bookmark: b,
-                now: epoch,
-                onTap: onTap ?? () {},
-              ),
-            ),
-          ),
-        );
-
-    testWidgets('switches between English and Hindi without opening', (
-      tester,
-    ) async {
-      var opened = 0;
-      await show(
-        tester,
-        makeBookmark(
-          'a',
-          title: 'T',
-        ).copyWith(summary: 'Short.', summaryHi: 'छोटा।'),
-        onTap: () => opened++,
+  late Harness h;
+  late FakeLinkSummarizer summarizer;
+  setUp(() {
+    h = Harness();
+    summarizer = FakeLinkSummarizer()
+      ..fallback = const Result.ok(
+        LinkSummary(en: 'Short.', hi: 'छोटा।', tags: ['ai']),
       );
-      expect(find.text('Short.'), findsOneWidget);
-      await tester.tap(find.text('हिन्दी'));
-      await tester.pump();
-      expect(find.text('छोटा।'), findsOneWidget);
-      expect(find.text('Short.'), findsNothing);
-      await tester.tap(find.text('English'));
-      await tester.pump();
-      expect(find.text('Short.'), findsOneWidget);
-      expect(opened, 0);
-    });
-
-    testWidgets('says when a video summary is of its description', (
-      tester,
-    ) async {
-      await show(
-        tester,
-        makeBookmark(
-          'a',
-          title: 'T',
-          source: BookmarkSource.youtube,
-        ).copyWith(summary: 'S.'),
-      );
-      expect(find.text('Summary of the description'), findsOneWidget);
-    });
-
-    testWidgets('no switch without Hindi, nothing without a summary', (
-      tester,
-    ) async {
-      await show(tester, makeBookmark('a', title: 'T').copyWith(summary: 'S.'));
-      expect(find.text('S.'), findsOneWidget);
-      expect(find.text('हिन्दी'), findsNothing);
-      await show(tester, makeBookmark('b', title: 'T'));
-      expect(find.text('Summary'), findsNothing);
-    });
   });
 
-  group('SummaryRunner', () {
-    late Harness h;
-    late FakeLinkSummarizer summarizer;
-    setUp(() {
-      h = Harness();
-      summarizer = FakeLinkSummarizer()
-        ..fallback = const Result.ok(LinkSummary(en: 'S.', tags: ['ai']));
-    });
+  Future<void> show(
+    WidgetTester tester,
+    Bookmark b, {
+    bool enabled = true,
+  }) async {
+    await h.repo.upsert(b);
+    await tester.pumpWidget(
+      h.app(
+        const BookmarkListScreen(),
+        summarizer: enabled ? summarizer : null,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  }
 
-    Future<void> mount(WidgetTester tester, {bool enabled = true}) =>
-        tester.pumpWidget(
-          h.app(
-            const SummaryRunner(child: Text('child')),
-            summarizer: enabled ? summarizer : null,
-          ),
-        );
-    Future<void> settle(WidgetTester tester) async {
-      for (var i = 0; i < 4; i++) {
-        await tester.pump(const Duration(milliseconds: 600));
-      }
-    }
+  Future<void> tap(WidgetTester tester, String text) async {
+    await tester.tap(find.text(text));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  }
 
-    testWidgets('summarises a link once its details are loaded', (
+  testWidgets('nothing is summarised until the button is tapped', (
+    tester,
+  ) async {
+    await show(tester, makeBookmark('a', title: 'T'));
+    expect(summarizer.calls, isEmpty);
+    await tap(tester, 'Summarise');
+    expect(summarizer.calls, hasLength(1));
+    expect(find.text('Short.'), findsOneWidget);
+    expect(h.opener.opened, isEmpty);
+    expect(h.repo.snapshot.single.summary, 'Short.');
+    expect(h.repo.snapshot.single.tags, ['ai']);
+  });
+
+  testWidgets('a stored summary opens without a new request', (tester) async {
+    await show(tester, makeBookmark('a', title: 'T').copyWith(summary: 'Old.'));
+    expect(find.text('Old.'), findsNothing);
+    await tap(tester, 'Summary');
+    expect(find.text('Old.'), findsOneWidget);
+    expect(find.text('हिन्दी'), findsNothing);
+    expect(summarizer.calls, isEmpty);
+  });
+
+  testWidgets('switches between English and Hindi', (tester) async {
+    await show(tester, makeBookmark('a', title: 'T'));
+    await tap(tester, 'Summarise');
+    await tap(tester, 'हिन्दी');
+    expect(find.text('छोटा।'), findsOneWidget);
+    await tap(tester, 'English');
+    expect(find.text('Short.'), findsOneWidget);
+  });
+
+  testWidgets('a failure can be tried again', (tester) async {
+    const ok = Result.ok(LinkSummary(en: 'Short.', tags: []));
+    summarizer.fallback = const Result.err(Offline());
+    await show(tester, makeBookmark('a', title: 'T'));
+    await tap(tester, 'Summarise');
+    expect(find.textContaining('Check your connection'), findsOneWidget);
+    summarizer.fallback = ok;
+    await tap(tester, 'Try again');
+    expect(find.text('Short.'), findsOneWidget);
+  });
+
+  testWidgets('a video says what was summarised, or why not', (tester) async {
+    summarizer.fallback = const Result.err(InvalidInput());
+    await show(
       tester,
-    ) async {
-      await mount(tester);
-      await h.repo.upsert(makeBookmark('a', status: MetadataStatus.pending));
-      await settle(tester);
-      expect(summarizer.calls, isEmpty);
-      await h.repo.applyMetadata(
-        id: 'a',
-        patch: const MetadataPatch(
-          status: MetadataStatus.complete,
-          attempts: 1,
-        ),
-      );
-      await settle(tester);
-      expect(h.repo.snapshot.single.summary, 'S.');
-      expect(summarizer.calls, hasLength(1));
-    });
+      makeBookmark('a', title: 'T', source: BookmarkSource.youtube),
+    );
+    await tap(tester, 'Summarise');
+    expect(find.text('Summary of the description'), findsOneWidget);
+    expect(find.textContaining('no description'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
 
-    testWidgets('a failure is tried once per resume, up to the limit', (
-      tester,
-    ) async {
-      summarizer.fallback = const Result.err(Unknown());
-      await h.repo.upsert(makeBookmark('a'));
-      await mount(tester);
-      await settle(tester);
-      await h.repo.setFavorite('a', true);
-      await settle(tester);
-      expect(summarizer.calls, hasLength(1));
-      for (var i = 0; i < 4; i++) {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.inactive,
-        );
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
-        await settle(tester);
-      }
-      expect(summarizer.calls, hasLength(SummarizeBookmarks.maxAttempts));
-    });
-
-    testWidgets('offline: waits, then retries when the app resumes', (
-      tester,
-    ) async {
-      summarizer.fallback = const Result.err(Offline());
-      await h.repo.upsert(makeBookmark('a'));
-      await mount(tester);
-      await settle(tester);
-      expect(summarizer.calls, hasLength(1));
-      summarizer.fallback = const Result.ok(LinkSummary(en: 'S.', tags: []));
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await settle(tester);
-      expect(h.repo.snapshot.single.summary, 'S.');
-    });
-
-    testWidgets('does nothing without a summarizer', (tester) async {
-      await h.repo.upsert(makeBookmark('a'));
-      await mount(tester, enabled: false);
-      await settle(tester);
-      expect(h.repo.snapshot.single.summary, isNull);
-      expect(find.text('child'), findsOneWidget);
-    });
+  testWidgets('no button without a service or before details load', (
+    tester,
+  ) async {
+    await show(tester, makeBookmark('a', title: 'T'), enabled: false);
+    expect(find.text('Summarise'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    h = Harness();
+    await show(tester, makeBookmark('b', status: MetadataStatus.pending));
+    expect(find.text('Summarise'), findsNothing);
   });
 }
