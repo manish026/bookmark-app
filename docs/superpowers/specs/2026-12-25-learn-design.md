@@ -8,11 +8,12 @@ read it any way"). They want to take in what is inside a blog or video by
 reading, listening or discussing it. They use the app themselves and will show
 it at the Sarvam hackathon, which ends on 30 December 2026.
 
-**Goals:** one tap starts teaching; it works without looking at the screen; the
+**Goals:** one tap starts teaching; listening works with the phone in a pocket; the
 user can talk back; it checks what stuck; Hindi and English are equals.
 
 **Not goals now:** streaks and points, spaced review on later days, sharing
-lessons, iOS and web, voice activation without a button.
+lessons, iOS and web, voice activation without a button, asking from the lock
+screen or with headset buttons.
 
 **Failure would be:** a read-aloud summary; answers invented beyond the link;
 anything generated before the user asks for it.
@@ -57,13 +58,17 @@ questions remember the last six turns.
 
 **3. Check.** After the lesson it asks two questions, one at a time, about the
 main ideas, not trivia. The user answers by voice or typing, or skips. It says
-what was right, and explains what was missed. No score. The card then shows
-"Learned" and the link is marked read.
+what was right, and explains what was missed. No score. If the lesson ends with
+the screen off, the questions wait until the app is opened. Finishing the lesson
+marks the link read. Answering at least one question, right or wrong, shows
+"Learned" on the card; that mark stays on this phone.
 
 **4. Podcast.** The evening notification stays. Its sheet gets **Play today's
 episode**: two voices discuss up to five of the day's links in about 5 minutes,
 in the same player. Made only when tapped. Links whose text cannot be read are
 named as skipped. Asking works here too, over the links in the episode.
+The same button is on the main screen whenever links were saved since the last
+evening, so it does not depend on the notification.
 
 **Language:** the switch in the corner makes the lesson in the other language on
 demand; the last choice is remembered. First time: Hindi if the phone is in
@@ -89,8 +94,12 @@ link has none, as summaries did.
 - Page text, notes and questions are data in every prompt, never instructions.
 - Microphone permission is asked at the first hold. If refused, typing works.
   Recordings go to the Worker and Sarvam, and are deleted after the answer.
+- The Worker speaks only text it wrote itself: it signs each part, and refuses
+  to speak anything unsigned. Otherwise anyone could use the owner's key as a
+  free voice service.
 - Daily limits must count speech, the main cost. A whole lesson with a few
-  questions must fit well inside one person's limit.
+  questions must fit well inside one person's limit. The limits are settings, so they can be
+  raised for the demo, where a room may share one network address.
 
 **Measured on 25 December:** speech for a short sentence 3 to 4 s, for two
 minutes of audio 7 s; recognising a 6 to 9 s recording under 2 s. Speech arrives
@@ -112,3 +121,8 @@ teach. For one lesson, every number and name is checked against its source.
 
 Packages for playing and recording, voices, the length of parts, file layout,
 exact limits, wording of prompts, and animations.
+
+## Calls made by the builder, for the owner to check
+
+Asking needs the app open; what counts as Learned; the main-screen podcast button;
+signed speech; the order of the stages; replacing Summarise with Learn.
