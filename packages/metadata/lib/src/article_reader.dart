@@ -16,8 +16,8 @@ const int maxArticleLength = 12000;
 
 /// Reads the main text of a page.
 abstract interface class ArticleReader {
-  /// The readable text, one line per block; null when there is none. Never
-  /// throws.
+  /// The readable text, one line per block; empty when the page has none and
+  /// null when it could not be loaded. Never throws.
   Future<String?> read(Uri url);
 }
 
@@ -56,7 +56,7 @@ final class HttpArticleReader implements ArticleReader {
       ).get(url);
       if (page == null) return null;
       final type = page.contentType?.toLowerCase() ?? 'text/html';
-      if (!type.contains('html')) return null;
+      if (!type.contains('html')) return '';
       return const YouTubeStrategy().appliesTo(url)
           ? _videoDescription(page.body)
           : _article(page.body);
@@ -66,14 +66,14 @@ final class HttpArticleReader implements ArticleReader {
   }
 
   /// A YouTube page has no article; its player data holds the description.
-  static String? _videoDescription(String body) {
+  static String _videoDescription(String body) {
     final match = RegExp(r'"shortDescription":("(?:[^"\\]|\\.)*")')
         .firstMatch(body);
-    if (match == null) return null;
-    return cleanText(asString(jsonDecode(match[1]!)), maxArticleLength);
+    if (match == null) return '';
+    return cleanText(asString(jsonDecode(match[1]!)), maxArticleLength) ?? '';
   }
 
-  static String? _article(String body) {
+  static String _article(String body) {
     final document = parse(body);
     for (final e in document.querySelectorAll(_noise)) {
       e.remove();
@@ -83,8 +83,7 @@ final class HttpArticleReader implements ArticleReader {
       final text = element == null ? '' : _text(element);
       if (text.length >= 200) return _cap(text);
     }
-    final text = _text(document.body ?? document.documentElement!);
-    return text.isEmpty ? null : _cap(text);
+    return _cap(_text(document.body ?? document.documentElement!));
   }
 
   static const _noise =

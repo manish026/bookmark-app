@@ -101,7 +101,7 @@ final class SafeGetter {
       final request = http.Request('GET', current)
         ..followRedirects = false
         ..headers.addAll({
-          'user-agent': userAgent,
+          'user-agent': _userAgentFor(current.host),
           'accept': accept,
           'accept-language': 'en-US,en;q=0.9',
         });
@@ -128,6 +128,13 @@ final class SafeGetter {
       );
     }
   }
+
+  /// Wikipedia limits clients that pose as a browser (HTTP 429) and serves
+  /// ones that say what they are.
+  String _userAgentFor(String host) =>
+      host == 'wikipedia.org' || host.endsWith('.wikipedia.org')
+      ? 'BookmarksApp/1.0 (link preview)'
+      : userAgent;
 
   Future<Uint8List> _readCapped(Stream<List<int>> stream) async {
     final builder = BytesBuilder(copy: false);

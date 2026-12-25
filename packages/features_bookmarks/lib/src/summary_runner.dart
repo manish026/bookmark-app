@@ -6,8 +6,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Summarises bookmarks in the background while mounted: on start, when the
-/// list changes and when the app resumes. Debounced, one run at a time. Does
-/// nothing when [linkSummarizerProvider] is null.
+/// list changes and when the app resumes. Debounced, one run at a time. A link
+/// that failed is tried again only after the next resume or start, so a busy
+/// site is not asked three times in a row. Does nothing when
+/// [linkSummarizerProvider] is null.
 class SummaryRunner extends ConsumerStatefulWidget {
   const SummaryRunner({
     required this.child,
@@ -28,6 +30,18 @@ class _SummaryRunnerState extends ConsumerState<SummaryRunner>
   bool _running = false;
   bool _rerun = false;
 
+  /// Links handled since the app was last resumed.
+  final _handled = <String>{};
+
+  /// Links to summarise now. One without a used attempt was never really
+  /// tried (offline), so it stays in.
+  List<Bookmark> get _due => [
+    for (final b in ref.read(bookmarksProvider).value ?? const <Bookmark>[])
+      if (SummarizeBookmarks.needsSummary(b) &&
+          (b.summaryAttempts == 0 || !_handled.contains(b.id)))
+        b,
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -42,13 +56,13 @@ class _SummaryRunnerState extends ConsumerState<SummaryRunner>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _schedule();
+    if (state != AppLifecycleState.resumed) return;
+    _handled.clear();
+    _schedule();
   }
 
   void _schedule() {
-    if (!mounted) return;
-    final items = ref.read(bookmarksProvider).value ?? const [];
-    if (!items.any(SummarizeBookmarks.needsSummary)) return;
+    if (!mounted || _due.isEmpty) return;
     _timer?.cancel();
     _timer = Timer(widget.debounce, _run);
   }
@@ -60,11 +74,12 @@ class _SummaryRunnerState extends ConsumerState<SummaryRunner>
       return;
     }
     final summarize = ref.read(summarizeBookmarksProvider);
-    final items = ref.read(bookmarksProvider).value;
-    if (summarize == null || items == null) return;
+    if (summarize == null) return;
+    final due = _due.take(SummarizeBookmarks.batchSize).toList();
     _running = true;
+    _handled.addAll(due.map((b) => b.id));
     try {
-      await summarize(items);
+      await summarize(due);
     } on Object {
       // Best effort: the link itself is already saved.
     } finally {

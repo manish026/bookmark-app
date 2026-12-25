@@ -97,12 +97,25 @@ void main() {
       expect(summarizer.calls, hasLength(1));
     });
 
-    testWidgets('gives up after the attempt limit', (tester) async {
+    testWidgets('a failure is tried once per resume, up to the limit', (
+      tester,
+    ) async {
       summarizer.fallback = const Result.err(Unknown());
       await h.repo.upsert(makeBookmark('a'));
       await mount(tester);
       await settle(tester);
+      await h.repo.setFavorite('a', true);
       await settle(tester);
+      expect(summarizer.calls, hasLength(1));
+      for (var i = 0; i < 4; i++) {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await settle(tester);
+      }
       expect(summarizer.calls, hasLength(SummarizeBookmarks.maxAttempts));
     });
 

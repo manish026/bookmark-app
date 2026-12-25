@@ -36,7 +36,8 @@ notifications, topic groups, reminders and audio.
 - A summary problem never affects saving.
 - Offline, busy or over the daily limit: no attempt is used; it runs again when
   the list changes, the app resumes or it restarts.
-- Other failures: 3 attempts. Too little text: not tried again.
+- Other failures, such as a page that does not load: one attempt each time the
+  app is opened, 3 in all. Too little text: not tried again.
 - Archived links are not summarised. Links saved before this feature are.
 - Off when `SUMMARY_API_URL` is not set, and on web (it cannot read pages).
 

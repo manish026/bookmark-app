@@ -43,6 +43,21 @@ void main() {
     expect(text, 'a' * (maxArticleLength - 1));
   });
 
+  test('names itself to Wikipedia only', () async {
+    final agents = <String?>[];
+    final reader = HttpArticleReader(
+      MockClient((r) async {
+        agents.add(r.headers['user-agent']);
+        return htmlResponse('<p>x</p>');
+      }),
+      resolver: publicResolver,
+    );
+    await reader.read(Uri.parse('https://en.wikipedia.org/wiki/Dal'));
+    await reader.read(Uri.parse('https://notwikipedia.org/'));
+    expect(agents.first, startsWith('BookmarksApp/'));
+    expect(agents.last, startsWith('Mozilla/'));
+  });
+
   test('reads a YouTube description', () async {
     final text = await reader(
       htmlResponse(
@@ -52,12 +67,12 @@ void main() {
     expect(text, 'Line "one" Two');
   });
 
-  test('null for other content, errors and private addresses', () async {
+  test('empty for other content; null for errors, private addresses', () async {
     expect(
       await reader(
         http.Response('x', 200, headers: {'content-type': 'application/pdf'}),
       ).read(url),
-      isNull,
+      isEmpty,
     );
     expect(await reader(htmlResponse('no', status: 500)).read(url), isNull);
     final calls = <Uri>[];

@@ -78,8 +78,13 @@ void main() {
   });
 
   test('does not call the service without enough text', () async {
-    final r = await make(() => jsonResponse('{}')).summarize(_bm(title: 'T'));
-    expect(r.failureOrNull, isA<InvalidInput>());
+    Future<Failure?> failure(String? text) async => (await make(
+      () => jsonResponse('{}'),
+      text: text,
+    ).summarize(_bm(title: 'T'))).failureOrNull;
+    expect(await failure('Tiny page'), isA<InvalidInput>());
+    // Not loaded (blocked, busy site): worth another try later.
+    expect(await failure(null), isA<Unknown>());
     expect(requests, isEmpty);
   });
 

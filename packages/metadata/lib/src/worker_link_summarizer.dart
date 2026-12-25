@@ -35,8 +35,8 @@ final class WorkerLinkSummarizer implements LinkSummarizer {
   @override
   Future<Result<LinkSummary>> summarize(Bookmark bookmark) async {
     try {
-      final article =
-          await _reader.read(Uri.parse(bookmark.normalizedUrl)) ?? '';
+      final read = await _reader.read(Uri.parse(bookmark.normalizedUrl));
+      final article = read ?? '';
       final text = article.length >= _shortArticle
           ? article
           : [
@@ -45,7 +45,11 @@ final class WorkerLinkSummarizer implements LinkSummarizer {
               if (article.isNotEmpty) article,
             ].join('\n');
       if (text.trim().length < _minText) {
-        return const Result.err(InvalidInput('Not enough text'));
+        // A page that did not load may load next time; one that did load and
+        // is this short will not get longer.
+        return read == null
+            ? const Result.err(Unknown('Page could not be read'))
+            : const Result.err(InvalidInput('Not enough text'));
       }
       final response = await _client
           .post(
