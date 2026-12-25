@@ -45,10 +45,26 @@ so a summary is now written only when the user asks.
   has too little text.
 - Off when `SUMMARY_API_URL` is not set, and on web (it cannot read pages).
 
+## Daily topics
+
+Asked for by the owner: at the end of the day, one notification with the links
+saved that day grouped by topic (AI, Travel, ...), each with a short summary.
+
+- 20:00 local time (`--dart-define=DIGEST_TIME=HH:mm`), for links saved since
+  the previous 20:00. No links, no notification.
+- One Sarvam request for the whole day (`/digest`), from titles, page
+  descriptions and any summary already made. Pages are not read again.
+- The app keeps the day's links in `DigestStore` and schedules one WorkManager
+  job; the job asks the Worker and shows a local notification. No server, so
+  Firebase stays on the free plan and guests get it too. A push from a server
+  was rejected: it needs Cloud Functions and every guest's links on a server.
+- If the service cannot be reached, links are grouped by their tags.
+- Tapping the notification opens the topics with their links.
+- Android only for now. Android may deliver a few minutes late to save battery.
+
 ## Left for later
 
-Push notifications, topic groups and their summary, reminders, audio, voice
-questions, and tying the limit to a signed-in user.
+Reminders, audio, voice questions, and tying the limit to a signed-in user.
 
 `firebase/firestore.rules` gained the two fields: deploy the rules before
 signed-in users get this version, or their summary writes are refused.

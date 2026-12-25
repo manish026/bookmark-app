@@ -3,6 +3,8 @@ import 'package:bookmark_app/app.dart';
 import 'package:bookmark_app/config/app_config.dart';
 import 'package:bookmark_app/dev/emulator_google_gateway.dart';
 import 'package:bookmark_app/di/app_dependencies.dart';
+import 'package:bookmark_app/digest/android_digest_platform.dart';
+import 'package:bookmark_app/digest/digest_platform.dart';
 import 'package:bookmark_app/firebase_options.dart';
 import 'package:bookmark_app/share/share_intake.dart';
 import 'package:bookmarks_data/bookmarks_data.dart';
@@ -82,6 +84,8 @@ Future<AppDependencies> bootstrap({
     pendingQueue: SharedPreferencesPendingQueue(),
     nativeMetadataFetcher: () => HttpMetadataFetcher(createSafeHttpClient()),
     nativeLinkSummarizer: () => linkSummarizerFor(config),
+    digest: await _startDigest(config),
+    digestTime: parseDigestTime(config.digestTime),
     bookmarkRepositoryFactory: (uid) => FirestoreBookmarkRepository(
       firestore,
       uid,
@@ -98,12 +102,51 @@ Future<AppDependencies> bootstrap({
   );
 }
 
-/// The summary service client for [config]; null when no valid URL is set.
-LinkSummarizer? linkSummarizerFor(AppConfig config) {
-  final url = Uri.tryParse(config.summaryApiUrl ?? '');
-  if (url == null || url.host.isEmpty || !url.scheme.startsWith('http')) {
+/// The daily topics on Android, when the summary service is set. A phone that
+/// cannot run them still gets the rest of the app.
+Future<DigestPlatform?> _startDigest(AppConfig config) async {
+  if (kIsWeb ||
+      defaultTargetPlatform != TargetPlatform.android ||
+      _serviceUrl(config) == null) {
     return null;
   }
+  try {
+    final platform = AndroidDigestPlatform();
+    await platform.start();
+    return platform;
+  } on Object catch (error) {
+    debugPrint('Daily topics are off: $error');
+    return null;
+  }
+}
+
+/// Reads `HH:mm`; 20:00 when [text] is not a time.
+({int hour, int minute}) parseDigestTime(String text) {
+  final match = RegExp(r'^([01]?\d|2[0-3]):([0-5]\d)$').firstMatch(text);
+  return match == null
+      ? (hour: 20, minute: 0)
+      : (hour: int.parse(match[1]!), minute: int.parse(match[2]!));
+}
+
+Uri? _serviceUrl(AppConfig config) {
+  final url = Uri.tryParse(config.summaryApiUrl ?? '');
+  return url == null || url.host.isEmpty || !url.scheme.startsWith('http')
+      ? null
+      : url;
+}
+
+/// The daily topics client for [config]; null when no valid URL is set.
+DigestWriter? digestWriterFor(AppConfig config) {
+  final url = _serviceUrl(config);
+  return url == null
+      ? null
+      : WorkerDigestWriter(endpoint: url, client: http.Client());
+}
+
+/// The summary service client for [config]; null when no valid URL is set.
+LinkSummarizer? linkSummarizerFor(AppConfig config) {
+  final url = _serviceUrl(config);
+  if (url == null) return null;
   return WorkerLinkSummarizer(
     endpoint: url,
     client: http.Client(),

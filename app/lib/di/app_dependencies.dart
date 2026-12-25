@@ -1,3 +1,4 @@
+import 'package:bookmark_app/digest/digest_platform.dart';
 import 'package:bookmark_app/share/share_intake.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
@@ -20,6 +21,8 @@ class AppDependencies {
     required this.skippedGuestLinksStore,
     this.shareIntake,
     this.linkSummarizer,
+    this.digest,
+    this.digestTime = (hour: 20, minute: 0),
     this.enrichmentEnabled = true,
     this.fetchMetadata = true,
     this.clearLocalCache = _noop,
@@ -39,6 +42,8 @@ class AppDependencies {
     required BookmarkRepositoryFactory bookmarkRepositoryFactory,
     required ShareIntake Function() shareIntake,
     LinkSummarizer? Function()? nativeLinkSummarizer,
+    DigestPlatform? digest,
+    ({int hour, int minute}) digestTime = (hour: 20, minute: 0),
     required BookmarkRepository localBookmarkRepository,
     required PromptStateStore promptStateStore,
     required UnsyncedAccountsStore unsyncedAccountsStore,
@@ -57,6 +62,8 @@ class AppDependencies {
         skippedGuestLinksStore: skippedGuestLinksStore,
         shareIntake: shareIntake(),
         linkSummarizer: nativeLinkSummarizer?.call(),
+        digest: digest,
+        digestTime: digestTime,
         clearLocalCache: clearLocalCache,
       );
     }
@@ -87,6 +94,12 @@ class AppDependencies {
   /// Writes summaries; null when no service is configured, and on web, which
   /// cannot read other sites' pages.
   final LinkSummarizer? linkSummarizer;
+
+  /// Shows the daily topics; null where that is not supported.
+  final DigestPlatform? digest;
+
+  /// Local time of the daily topics.
+  final ({int hour, int minute}) digestTime;
 
   /// Called only for a signed-in uid, inside the signed-in scope. Never
   /// called in guest mode.

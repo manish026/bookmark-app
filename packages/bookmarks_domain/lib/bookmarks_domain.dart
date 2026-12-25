@@ -5,6 +5,7 @@ export 'src/bookmark.dart';
 export 'src/bookmark_filter.dart';
 export 'src/bookmark_id.dart';
 export 'src/bookmark_repository.dart';
+export 'src/daily_digest.dart';
 export 'src/link_summary.dart';
 export 'src/metadata.dart';
 export 'src/pending_queue.dart';

@@ -12,6 +12,7 @@ class AppConfig {
     this.googleServerClientId,
     this.keychainGroup,
     this.summaryApiUrl,
+    this.digestTime = '20:00',
   });
 
   /// Reads every value from `--dart-define`. Empty strings mean "unset".
@@ -41,7 +42,14 @@ class AppConfig {
           : const String.fromEnvironment('KEYCHAIN_GROUP'),
       summaryApiUrl = const String.fromEnvironment('SUMMARY_API_URL') == ''
           ? null
-          : const String.fromEnvironment('SUMMARY_API_URL');
+          : const String.fromEnvironment('SUMMARY_API_URL'),
+      digestTime = const String.fromEnvironment(
+        'DIGEST_TIME',
+        defaultValue: '20:00',
+      );
+
+  /// Local time of the daily topic notification, `HH:mm`.
+  final String digestTime;
 
   /// Base URL of the summary Worker (`worker/`); null turns summaries off.
   final String? summaryApiUrl;

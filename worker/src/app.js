@@ -1,9 +1,17 @@
-import { ApiError, parseInput, summarize } from './summarize.js';
+import { digest, parseLinks } from './digest.js';
+import { ApiError } from './sarvam.js';
+import { parseInput, summarize } from './summarize.js';
 
 const MAX_BODY = 100_000;
 
 const json = (status, body) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+
+/** Path -> [check the body, do the work]. */
+const routes = {
+  '/summarize': [parseInput, summarize],
+  '/digest': [parseLinks, digest],
+};
 
 /** Reads the body, refusing more than MAX_BODY bytes even without a length. */
 async function readBody(request) {
@@ -26,15 +34,17 @@ export async function handle(request, env, { allow, fetcher }) {
   try {
     const { pathname } = new URL(request.url);
     if (pathname === '/health') return json(200, { ok: true });
-    if (pathname !== '/summarize') throw new ApiError(404, 'not_found');
+    const route = Object.hasOwn(routes, pathname) ? routes[pathname] : null;
+    if (!route) throw new ApiError(404, 'not_found');
     if (request.method !== 'POST') throw new ApiError(405, 'method_not_allowed');
     if (!env.SARVAM_API_KEY) throw new ApiError(503, 'not_configured');
 
-    const input = parseInput(await readBody(request));
+    const [parse, run] = route;
+    const input = parse(await readBody(request));
     // Only valid requests count, and they count before the model is called.
     const client = request.headers.get('cf-connecting-ip') ?? 'unknown';
     if (!(await allow(client))) throw new ApiError(429, 'daily_limit');
-    return json(200, await summarize(input, env, fetcher));
+    return json(200, await run(input, env, fetcher));
   } catch (error) {
     if (error instanceof ApiError) {
       return json(error.status, { error: error.code });

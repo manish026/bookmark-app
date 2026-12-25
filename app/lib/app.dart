@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bookmark_app/di/app_dependencies.dart';
 import 'package:bookmark_app/di/guest_migrator.dart';
 import 'package:bookmark_app/di/session_host.dart';
+import 'package:bookmark_app/digest/digest_host.dart';
 import 'package:bookmark_app/share/share_coordinator.dart';
 import 'package:bookmark_app/share/share_router.dart';
 import 'package:bookmark_app/theme/app_theme.dart';
@@ -150,7 +151,11 @@ class _BookmarkAppState extends State<BookmarkApp> with WidgetsBindingObserver {
       // dialogs included) sees the current session's providers.
       builder: (_, navigator) =>
           SessionHost(session: _session, child: navigator!),
-      home: const BookmarkListScreen(),
+      home: DigestHost(
+        platform: widget.deps.digest,
+        time: widget.deps.digestTime,
+        child: const BookmarkListScreen(),
+      ),
     ),
   );
 }

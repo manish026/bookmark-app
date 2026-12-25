@@ -9,6 +9,13 @@ Sarvam key, so the key is never in the app.
 {"summary": {"en": "…", "hi": "…"}, "tags": ["ai", "agents"]}
 ```
 
+`POST /digest` with `{"links": [{"title": "…", "text": "…"}]}` (at most 40)
+groups them by topic in one model call. `links` are positions in the request:
+
+```json
+{"topics": [{"name": "AI", "summary": {"en": "…", "hi": "…"}, "links": [0, 2]}]}
+```
+
 Errors are `{"error": "<code>"}`: 400 `bad_request`, 413 `too_large`,
 422 `not_enough_text`, 429 `daily_limit`, 502 `model_error` or
 `bad_model_reply`, 503 `model_busy` or `not_configured`,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { handle } from '../src/app.js';
+import { parseDigest } from '../src/digest.js';
 import { take } from '../src/quota.js';
 import { MAX_TEXT, parseInput, parseReply } from '../src/summarize.js';
 
@@ -142,5 +143,49 @@ describe('take', () => {
     assert.equal(c.total, 3);
     assert.equal(take(c, 'd1', 'c', limits), null);
     assert.deepEqual(take(c, 'd2', 'a', limits), { day: 'd2', total: 1, clients: { a: 1 } });
+  });
+});
+
+describe('POST /digest', () => {
+  const links = [{ title: 'Agents' }, { title: 'Goa trip', text: 'Beaches' }, { title: 'LLMs' }];
+  const topic = (name, links, en = 'About it.') => ({ name, links, summary_en: en, summary_hi: 'इसके बारे में।' });
+
+  it('groups all links with one model call', async () => {
+    const s = setup({ reply: { topics: [topic('Travel', [2]), topic('AI', [1, 3])] } });
+    const summary = { en: 'About it.', hi: 'इसके बारे में।' };
+    await check(await handle(post({ links }, '/digest'), env, s.deps), 200, {
+      topics: [
+        { name: 'AI', summary, links: [0, 2] },
+        { name: 'Travel', summary, links: [1] },
+      ],
+    });
+    assert.equal(s.calls.length, 1);
+    assert.equal(s.clients.length, 1);
+  });
+
+  for (const [name, body] of [
+    ['no list', {}],
+    ['an empty list', { links: [] }],
+    ['too many links', { links: Array(41).fill({ title: 'T' }) }],
+    ['a bad title', { links: [{ title: 1 }] }],
+    ['null', 'null'],
+  ]) {
+    it(`refuses ${name}`, async () => {
+      const s = setup();
+      await check(await handle(post(body, '/digest'), env, s.deps), 400, { error: 'bad_request' });
+      assert.equal(s.clients.length, 0);
+    });
+  }
+
+  it('keeps every link exactly once', () => {
+    const out = parseDigest(
+      JSON.stringify({ topics: [topic('AI', [1, 1, 9, 'x']), topic('ai', [2]), topic('', [3])] }),
+      4,
+    );
+    assert.deepEqual(out.topics.map((t) => [t.name, t.links]), [['AI', [0, 1]], ['Other', [2, 3]]]);
+  });
+
+  it('refuses a reply with no topics', () => {
+    assert.throws(() => parseDigest('{"topics":[]}', 1), { code: 'bad_model_reply' });
   });
 });

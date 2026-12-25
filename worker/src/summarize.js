@@ -1,5 +1,6 @@
 // Prompt, input checks and output checks for /summarize. No I/O except the
 // one Sarvam call in summarize().
+import { ApiError, ask, hindi, oneLine, parseJson } from './sarvam.js';
 
 export const MAX_TEXT = 12000;
 export const MIN_TEXT = 40;
@@ -7,17 +8,6 @@ const MAX_TITLE = 300;
 const MAX_SUMMARY = 600;
 const MAX_TAGS = 4;
 const MAX_TAG = 40;
-
-const SARVAM_URL = 'https://api.sarvam.ai/v1/chat/completions';
-
-/** An error with the HTTP status and code the client gets. */
-export class ApiError extends Error {
-  constructor(status, code) {
-    super(code);
-    this.status = status;
-    this.code = code;
-  }
-}
 
 /** Checks the request body and returns {title, text}, cut to size. */
 export function parseInput(body) {
@@ -60,9 +50,8 @@ Reply with JSON only:
   Use the short common form: "ai", not "artificial intelligence". No "#".
 Use only facts from the page.`;
 
-export function buildRequest(input, model) {
+export function buildRequest(input) {
   return {
-    model,
     temperature: 0.2,
     max_tokens: 1200,
     // Thinking would use up max_tokens and add seconds for a short summary.
@@ -78,57 +67,23 @@ export function buildRequest(input, model) {
   };
 }
 
-const oneLine = (s) =>
-  typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '';
-
 /** Turns the model's reply into the response, or throws bad_model_reply. */
 export function parseReply(content) {
-  const bad = () => new ApiError(502, 'bad_model_reply');
-  if (typeof content !== 'string') throw bad();
-  let reply;
-  try {
-    reply = JSON.parse(
-      content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''),
-    );
-  } catch {
-    throw bad();
-  }
+  const reply = parseJson(content);
   const en = oneLine(reply?.summary_en);
   const hi = oneLine(reply?.summary_hi);
-  if (!en || en.length > MAX_SUMMARY || hi.length > MAX_SUMMARY) throw bad();
+  if (!en || en.length > MAX_SUMMARY || hi.length > MAX_SUMMARY) {
+    throw new ApiError(502, 'bad_model_reply');
+  }
   const tags = (Array.isArray(reply.tags) ? reply.tags : [])
     .map((t) => oneLine(t).replace(/^#+\s*/, '').replaceAll(',', ' ').toLowerCase())
     .filter((t) => t && t.length <= MAX_TAG);
   return {
     // A reply without real Hindi still has a useful English summary.
-    summary: { en, hi: /[\u0900-\u097F]/.test(hi) ? hi : null },
+    summary: { en, hi: hindi(hi) },
     tags: [...new Set(tags)].slice(0, MAX_TAGS),
   };
 }
 
-export async function summarize(input, env, fetcher = fetch) {
-  let response;
-  try {
-    response = await fetcher(SARVAM_URL, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'api-subscription-key': env.SARVAM_API_KEY,
-      },
-      body: JSON.stringify(buildRequest(input, env.SARVAM_MODEL ?? 'sarvam-105b')),
-      signal: AbortSignal.timeout(45000),
-    });
-  } catch {
-    throw new ApiError(504, 'model_unreachable');
-  }
-  if (!response.ok) {
-    // The status only: Sarvam's error text could repeat page content.
-    console.error(`sarvam answered ${response.status}`);
-    await response.body?.cancel();
-    throw response.status === 429
-      ? new ApiError(503, 'model_busy')
-      : new ApiError(502, 'model_error');
-  }
-  const data = await response.json().catch(() => null);
-  return parseReply(data?.choices?.[0]?.message?.content);
-}
+export const summarize = async (input, env, fetcher) =>
+  parseReply(await ask(buildRequest(input), env, fetcher));
