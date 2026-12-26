@@ -13,7 +13,7 @@ const MAX_PARTS = 24;
 const MAX_TAGS = 4;
 const MAX_TAG = 40;
 
-const LANGUAGE = {
+export const LANGUAGE = {
   en: 'plain spoken English',
   hi: `everyday Hindi in Devanagari, the way a friendly Indian teacher talks,
 with "आप". Use the ordinary Hindi word whenever people use one (मक्का, खेत, बीज,

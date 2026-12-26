@@ -1,5 +1,6 @@
 import { digest, parseLinks } from './digest.js';
 import { lesson, parseLesson } from './lesson.js';
+import { groups, notes, parseGroupLinks, parseNotes, parsePiece, piece } from './piece.js';
 import { ApiError } from './sarvam.js';
 import { parsePart, speak, verifyPart } from './speak.js';
 
@@ -11,7 +12,10 @@ const json = (status, body) =>
 /** Path -> [check the body, do the work, check that needs the key]. */
 const routes = {
   '/digest': [parseLinks, digest],
+  '/groups': [parseGroupLinks, groups],
   '/lesson': [parseLesson, lesson],
+  '/notes': [parseNotes, notes],
+  '/piece': [parsePiece, piece],
   '/speak': [parsePart, speak, verifyPart],
 };
 
