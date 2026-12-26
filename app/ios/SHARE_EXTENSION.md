@@ -18,7 +18,7 @@ is a normal outcome in guest mode. Design: spec sections 6.4 and 6.10.
 
 Dependencies: `BookmarkShareCore` is a local Swift package. `FirebaseAuth` and
 `FirebaseCore` come from `firebase-ios-sdk` through Swift Package Manager,
-pinned to **exactly 13.1.1**, the same version FlutterFire's SPM packages pin.
+pinned to **exactly 13.3.0**, the same version FlutterFire's SPM packages pin.
 When FlutterFire is upgraded, change `FIREBASE_SDK_VERSION` in the script and
 the package requirement in Xcode to match, or package resolution fails.
 

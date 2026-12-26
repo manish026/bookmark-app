@@ -5,7 +5,6 @@ build/
 .idea/
 .DS_Store
 .omc/
-pubspec.lock
 **/Pods/
 **/ephemeral/
 firebase/.firebase/

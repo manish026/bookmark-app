@@ -27,7 +27,7 @@ EXT_NAME = 'ShareExtension'
 EXT_BUNDLE_ID = "#{APP_BUNDLE_ID}.#{EXT_NAME}"
 # Must match the firebase-ios-sdk version FlutterFire pins with `exact:`
 # (see firebase_core's Package.swift); Xcode can only resolve one version.
-FIREBASE_SDK_VERSION = '13.1.1'
+FIREBASE_SDK_VERSION = '13.3.0'
 FIREBASE_SDK_URL = 'https://github.com/firebase/firebase-ios-sdk'
 CORE_PACKAGE_PATH = '../../native/BookmarkShareCore' # relative to app/<platform>
 
