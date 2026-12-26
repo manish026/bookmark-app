@@ -12,19 +12,24 @@ const lessonSpeeds = [1.0, 1.25, 1.5];
 /// when the user stops early.
 const _ahead = 2;
 
-/// Teaches one bookmark: gets the lesson, has its parts spoken shortly before
+/// Teaches one bookmark, or one piece made from several: gets the lesson, has its parts spoken shortly before
 /// they are needed and plays them one after another.
 class LessonController extends ChangeNotifier {
   /// Creates a controller; call [start] once.
   LessonController({
-    required this.bookmark,
+    required this.id,
+    required this.title,
+    required Future<Result<Lesson>> Function(LessonLanguage) write,
     required LessonService service,
     required LessonStore store,
     required LessonPlayer player,
     required LessonLanguage defaultLanguage,
+    this.autoPlay = true,
     this.onWritten,
     this.onFinished,
-  }) : _service = service,
+  }) : _write = write,
+       _wantsPlay = autoPlay,
+       _service = service,
        _store = store,
        _player = player,
        _language = defaultLanguage {
@@ -35,8 +40,15 @@ class LessonController extends ChangeNotifier {
     ];
   }
 
-  /// The link being taught.
-  final Bookmark bookmark;
+  /// What the lesson is stored under.
+  final String id;
+
+  /// Title on the lock screen.
+  final String title;
+
+  /// Whether a lesson speaks as soon as it is open. If not, no speech is made
+  /// until the user asks for it.
+  final bool autoPlay;
 
   /// Called when a new lesson was written.
   final void Function(Lesson lesson)? onWritten;
@@ -44,6 +56,7 @@ class LessonController extends ChangeNotifier {
   /// Called when the last part has ended.
   final void Function()? onFinished;
 
+  final Future<Result<Lesson>> Function(LessonLanguage) _write;
   final LessonService _service;
   final LessonStore _store;
   final LessonPlayer _player;
@@ -56,7 +69,8 @@ class LessonController extends ChangeNotifier {
   int _part = 0;
   Duration _position = Duration.zero;
   Duration? _length;
-  bool _wantsPlay = true;
+  bool _wantsPlay;
+  bool _silent = false;
   bool _loaded = false;
   bool _finished = false;
   double _speed = lessonSpeeds.first;
@@ -89,7 +103,14 @@ class LessonController extends ChangeNotifier {
 
   /// Whether the user is waiting for the current part's speech.
   bool get waiting =>
-      _lesson != null && !_loaded && !_finished && _speechFailure == null;
+      _lesson != null &&
+      !_silent &&
+      !_loaded &&
+      !_finished &&
+      _speechFailure == null;
+
+  /// Whether it is open for reading and nothing was played yet.
+  bool get silent => _silent;
 
   /// Whether the last part has ended.
   bool get finished => _finished;
@@ -128,10 +149,17 @@ class LessonController extends ChangeNotifier {
   /// Tries again what failed.
   Future<void> retry() => _lesson == null ? _open(_language) : playPart(_part);
 
+  /// Writes the lesson again, such as when there are more links to use.
+  Future<void> rewrite() => _open(_language, fresh: true);
+
   /// Plays, pauses, or starts over after the end.
   Future<void> toggle() async {
     if (_lesson == null) return;
     if (_finished) return playPart(0);
+    if (_silent) {
+      _wantsPlay = true;
+      return _load(_part, from: _position);
+    }
     if (_speechFailure != null) return retry();
     _wantsPlay = !_wantsPlay;
     notifyListeners();
@@ -167,23 +195,24 @@ class LessonController extends ChangeNotifier {
     _speechFailure = null;
     _loaded = false;
     _finished = false;
-    _wantsPlay = true;
+    _silent = false;
+    _wantsPlay = autoPlay;
     _part = 0;
     _position = Duration.zero;
     _making = {};
     notifyListeners();
     unawaited(_player.pause());
 
-    var lesson = fresh ? null : await _store.lesson(bookmark.id, language);
+    var lesson = fresh ? null : await _store.lesson(id, language);
     if (late()) return;
     LessonPlace? place;
     if (lesson == null) {
-      final result = await _service.write(bookmark, language);
+      final result = await _write(language);
       lesson = result.valueOrNull;
       // Kept even if the user has moved on: it is paid for.
       if (lesson != null) {
         final written = lesson;
-        await _keep(() => _store.saveLesson(bookmark.id, written));
+        await _keep(() => _store.saveLesson(id, written));
         onWritten?.call(lesson);
       }
       if (late()) return;
@@ -193,11 +222,20 @@ class LessonController extends ChangeNotifier {
         return;
       }
     } else {
-      place = await _store.place(bookmark.id, language);
+      place = await _store.place(id, language);
       if (late()) return;
     }
     _lesson = lesson;
     final known = place != null && place.part < lesson.parts.length;
+    if (!autoPlay) {
+      _silent = true;
+      if (known) {
+        _part = place.part;
+        _position = place.position;
+      }
+      notifyListeners();
+      return;
+    }
     await _load(
       known ? place.part : 0,
       from: known ? place.position : Duration.zero,
@@ -219,9 +257,10 @@ class LessonController extends ChangeNotifier {
     _length = null;
     _loaded = false;
     _finished = false;
+    _silent = false;
     _speechFailure = null;
     notifyListeners();
-    final cached = await _store.audio(bookmark.id, _language, part);
+    final cached = await _store.audio(id, _language, part);
     if (late()) return;
     // The part before must not run on while the user waits for this one.
     if (cached == null) unawaited(_player.pause());
@@ -241,7 +280,7 @@ class LessonController extends ChangeNotifier {
     try {
       final length = await _player.load(
         speech.valueOrNull!,
-        title: bookmark.title ?? bookmark.normalizedUrl,
+        title: _lesson?.title ?? title,
         start: from,
       );
       if (late()) return;
@@ -287,14 +326,12 @@ class LessonController extends ChangeNotifier {
     final language = _language;
     final words = _lesson!.parts[part];
     try {
-      final stored = await _store.audio(bookmark.id, language, part);
+      final stored = await _store.audio(id, language, part);
       if (stored != null) return Result.ok(stored);
       final result = await _service.speak(words, language);
       final bytes = result.valueOrNull;
       if (bytes == null) return Result.err(result.failureOrNull!);
-      return Result.ok(
-        await _store.saveAudio(bookmark.id, language, part, bytes),
-      );
+      return Result.ok(await _store.saveAudio(id, language, part, bytes));
     } on Object catch (e) {
       return Result.err(Unknown('Cannot keep speech: ${e.runtimeType}'));
     }
@@ -336,7 +373,7 @@ class LessonController extends ChangeNotifier {
   void _savePlace() {
     if (_lesson == null) return;
     final place = (part: _part, position: _position);
-    unawaited(_keep(() => _store.savePlace(bookmark.id, _language, place)));
+    unawaited(_keep(() => _store.savePlace(id, _language, place)));
   }
 
   /// Stores something the lesson can go on without, such as on a full disk.

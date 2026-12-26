@@ -2,7 +2,8 @@ import 'package:bookmark_app/digest/digest_platform.dart';
 import 'package:bookmark_app/share/share_intake.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:core/core.dart';
-import 'package:features_bookmarks/features_bookmarks.dart' show Lessons;
+import 'package:features_bookmarks/features_bookmarks.dart'
+    show Lessons, Topics;
 
 /// Builds the bookmark repository for one signed-in uid.
 typedef BookmarkRepositoryFactory = BookmarkRepository Function(String uid);
@@ -22,6 +23,7 @@ class AppDependencies {
     required this.skippedGuestLinksStore,
     this.shareIntake,
     this.lessons,
+    this.topics,
     this.digest,
     this.digestWriter,
     this.digestTime = (hour: 20, minute: 0),
@@ -44,6 +46,7 @@ class AppDependencies {
     required BookmarkRepositoryFactory bookmarkRepositoryFactory,
     required ShareIntake Function() shareIntake,
     Lessons? lessons,
+    Topics? topics,
     DigestPlatform? digest,
     DigestWriter? digestWriter,
     ({int hour, int minute}) digestTime = (hour: 20, minute: 0),
@@ -65,6 +68,7 @@ class AppDependencies {
         skippedGuestLinksStore: skippedGuestLinksStore,
         shareIntake: shareIntake(),
         lessons: lessons,
+        topics: topics,
         digest: digest,
         digestWriter: digestWriter,
         digestTime: digestTime,
@@ -98,6 +102,9 @@ class AppDependencies {
   /// Teaches links; null when no service is configured, and where lessons
   /// are not supported (everything but Android).
   final Lessons? lessons;
+
+  /// Combines links on one subject; null where lessons are.
+  final Topics? topics;
 
   /// Shows the daily topics; null where that is not supported.
   final DigestPlatform? digest;

@@ -157,4 +157,70 @@ void main() {
     expect(await speak(() => http.Response('', 200)), isA<Unknown>());
     expect(await speak(() => throw http.ClientException('x')), isA<Offline>());
   });
+
+  group('topics', () {
+    final a = _bm(title: 'A', description: 'about a');
+
+    test('groups links by their ids', () async {
+      final groups = (await make(
+        () => jsonResponse(
+          jsonEncode({
+            'groups': [
+              {
+                'name': {'en': 'Maize', 'hi': 'मक्का'},
+                'links': [1, 0],
+              },
+            ],
+          }),
+        ),
+      ).group([a, a])).valueOrNull!;
+      expect(groups.single.links, ['a', 'a']);
+      expect(groups.single.hi, 'मक्का');
+      expect((sent()['links']! as List<Object?>).first, {
+        'title': 'A',
+        'text': 'about a',
+      });
+    });
+
+    test('a position that does not exist is a failure, not a crash', () async {
+      final result = await make(
+        () => jsonResponse(
+          '{"groups":[{"name":{"en":"M","hi":"M"},"links":[0,7]}]}',
+        ),
+      ).group([a, a]);
+      expect(result.isOk, isFalse);
+    });
+
+    test('takes notes on a page', () async {
+      final notes = await make(
+        () => jsonResponse('{"notes":"short"}'),
+        text: article,
+      ).notes(a);
+      expect(notes.valueOrNull, 'short');
+      expect(requests.single.url.path, '/notes');
+      expect(sent(), {'title': 'A', 'text': article});
+    });
+
+    test('combines notes and refuses references to nowhere', () async {
+      String piece(int ref) => jsonEncode({
+        'title': 'All',
+        'parts': [
+          {
+            'text': 't',
+            'sig': 's',
+            'heading': 'H',
+            'refs': [ref],
+          },
+        ],
+      });
+      final sources = [(link: a, notes: 'n1'), (link: a, notes: 'n2')];
+      final good = (await make(
+        () => jsonResponse(piece(1)),
+      ).combine(sources, en)).valueOrNull!;
+      expect((good.title, good.parts.single.heading), ('All', 'H'));
+      expect(good.parts.single.refs, [1]);
+      final bad = await make(() => jsonResponse(piece(2))).combine(sources, en);
+      expect(bad.isOk, isFalse);
+    });
+  });
 }

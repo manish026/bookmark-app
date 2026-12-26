@@ -7,6 +7,7 @@ import 'package:features_bookmarks/src/lesson/lesson_controller.dart';
 import 'package:features_bookmarks/src/providers.dart';
 import 'package:features_bookmarks/src/theme/bookmark_palette.dart';
 import 'package:features_bookmarks/src/theme/bookmark_text.dart';
+import 'package:features_bookmarks/src/topics/topic_providers.dart';
 import 'package:features_bookmarks/src/url_opener.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,22 +24,56 @@ String lessonFailureMessage(Failure failure, BookmarkSource source) =>
       _ => "Couldn't read this link. Please try again.",
     };
 
-/// Teaches one bookmark aloud, with the words on screen. Opening it is the
-/// user's request: nothing is written or spoken before that.
+/// Why there is no piece for a topic, in the user's words.
+String topicFailureMessage(Failure failure) => switch (failure) {
+  InvalidInput() =>
+    "Couldn't read enough of these links to combine them. Private posts and "
+        'videos without subtitles are left out.',
+  Offline() =>
+    "Couldn't put this together right now. Check your connection or try "
+        'again later.',
+  _ => "Couldn't put this together. Please try again.",
+};
+
+/// Teaches one bookmark, or one piece made from a topic's bookmarks: aloud
+/// with the words on screen, or for reading. Opening it is the user's
+/// request: nothing is written or spoken before that.
 class LessonScreen extends ConsumerStatefulWidget {
-  const LessonScreen({required this.bookmark, super.key});
+  const LessonScreen({required Bookmark this.bookmark, super.key})
+    : topic = null,
+      listen = true;
 
-  final Bookmark bookmark;
+  const LessonScreen.topic({
+    required TopicCard this.topic,
+    required this.listen,
+    super.key,
+  }) : bookmark = null;
 
-  static Future<void> show(BuildContext context, Bookmark bookmark) {
+  /// The link taught, or null for a [topic].
+  final Bookmark? bookmark;
+
+  /// The topic combined, or null for a [bookmark].
+  final TopicCard? topic;
+
+  /// Whether it speaks at once.
+  final bool listen;
+
+  static Future<void> show(BuildContext context, Bookmark bookmark) =>
+      _push(context, LessonScreen(bookmark: bookmark));
+
+  static Future<void> showTopic(
+    BuildContext context,
+    TopicCard topic, {
+    required bool listen,
+  }) => _push(context, LessonScreen.topic(topic: topic, listen: listen));
+
+  static Future<void> _push(BuildContext context, LessonScreen screen) {
     // The route is built outside the session's scope, so hand that on.
     final container = ProviderScope.containerOf(context, listen: false);
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => UncontrolledProviderScope(
-          container: container,
-          child: LessonScreen(bookmark: bookmark),
-        ),
+        builder: (_) =>
+            UncontrolledProviderScope(container: container, child: screen),
       ),
     );
   }
@@ -58,12 +93,24 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
     if (_controller != null) return;
     final lessons = ref.read(lessonsProvider);
     if (lessons == null) return;
-    final bookmark = widget.bookmark;
+    final topics = ref.read(topicsProvider);
+    final topic = widget.topic;
+    if (topic != null && topics == null) return;
+    final links = topic?.links ?? [widget.bookmark!];
+    final bookmark = links.first;
     final setTags = ref.read(setTagsProvider);
     final setStatus = ref.read(setBookmarkStatusProvider);
     final phoneLanguage = View.of(context).platformDispatcher.locale;
     _controller = LessonController(
-      bookmark: bookmark,
+      id: topic?.topic.id ?? bookmark.id,
+      title: topic?.topic.en ?? bookmark.title ?? bookmark.normalizedUrl,
+      write: topic == null
+          ? (language) => lessons.service.write(bookmark, language)
+          : (language) => WriteTopicPiece(
+              service: topics!.service,
+              store: topics.store,
+            )(links, language),
+      autoPlay: widget.listen,
       service: lessons.service,
       store: lessons.store,
       player: lessons.player,
@@ -71,13 +118,18 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
           ? LessonLanguage.hi
           : LessonLanguage.en,
       onWritten: (lesson) {
-        if (bookmark.tags.isEmpty && lesson.tags.isNotEmpty) {
+        if (topic == null && bookmark.tags.isEmpty && lesson.tags.isNotEmpty) {
           unawaited(setTags(bookmark.id, lesson.tags));
         }
       },
       onFinished: () {
-        if (bookmark.status == BookmarkStatus.unread) {
-          unawaited(setStatus(bookmark.id, BookmarkStatus.read));
+        final sources = _controller?.lesson?.sources ?? const [];
+        for (final link in links) {
+          final heard =
+              topic == null || sources.any((s) => s.used && s.id == link.id);
+          if (heard && link.status == BookmarkStatus.unread) {
+            unawaited(setStatus(link.id, BookmarkStatus.read));
+          }
         }
       },
     )..addListener(_follow);
@@ -96,6 +148,7 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
     final controller = _controller!;
     if (controller.lesson == null) _shownPart = null;
     if (controller.lesson == null || controller.part == _shownPart) return;
+    if (controller.silent) return;
     _shownPart = controller.part;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final context = _current.currentContext;
@@ -123,14 +176,24 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
   Widget _content(BuildContext context, LessonController controller) {
     final palette = BookmarkPalette.of(context);
     final bookmark = widget.bookmark;
+    final topic = widget.topic;
     final hindi = controller.language == LessonLanguage.hi;
     final lesson = controller.lesson;
     final failure = controller.failure;
     final locale = Locale(controller.language.name);
     final message = sansStyle(16, height: 25, color: palette.titleText);
+    final sources = lesson?.sources ?? const <LessonSource>[];
+    final added = topic == null || lesson == null
+        ? 0
+        : topic.links
+              .take(maxTopicSources)
+              .where((b) => sources.every((s) => s.id != b.id))
+              .length;
+    void openUrl(String url) =>
+        unawaited(ref.read(urlOpenerProvider).open(Uri.parse(url)));
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Learn'),
+        title: Text(topic == null ? 'Learn' : 'For you'),
         actions: [
           TextButton(
             onPressed: () => controller.switchLanguage(
@@ -138,13 +201,12 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
             ),
             child: Text(hindi ? 'English' : 'हिन्दी'),
           ),
-          IconButton(
-            tooltip: 'Open original',
-            icon: const Icon(Icons.open_in_new),
-            onPressed: () => ref
-                .read(urlOpenerProvider)
-                .open(Uri.parse(bookmark.normalizedUrl)),
-          ),
+          if (bookmark != null)
+            IconButton(
+              tooltip: 'Open original',
+              icon: const Icon(Icons.open_in_new),
+              onPressed: () => openUrl(bookmark.normalizedUrl),
+            ),
         ],
       ),
       body: SafeArea(
@@ -159,7 +221,10 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
                     child: Text(
-                      bookmark.title ?? bookmark.normalizedUrl,
+                      bookmark == null
+                          ? lesson?.title ??
+                                (hindi ? topic!.topic.hi : topic!.topic.en)
+                          : bookmark.title ?? bookmark.normalizedUrl,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: headlineStyle(
@@ -169,23 +234,62 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
                       ),
                     ),
                   ),
-                  if (lesson != null)
+                  if (topic != null && lesson != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: Text(
+                        'Written by AI from '
+                        '${sources.where((s) => s.used).length} of your '
+                        'links. Check important details in the originals.',
+                        style: sansStyle(
+                          13,
+                          height: 18,
+                          color: palette.subtitleText,
+                        ),
+                      ),
+                    ),
+                  if (added > 0)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: controller.rewrite,
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: Text(
+                          added == 1
+                              ? 'Update with 1 new link'
+                              : 'Update with $added new links',
+                        ),
+                      ),
+                    ),
+                  if (lesson != null) ...[
                     for (final (i, part) in lesson.parts.indexed)
                       _PartText(
                         key: i == controller.part ? _current : null,
-                        text: part.text,
+                        part: part,
+                        sources: sources,
                         locale: locale,
-                        current: i == controller.part && !controller.finished,
+                        current:
+                            i == controller.part &&
+                            !controller.finished &&
+                            !controller.silent,
                         onTap: () => controller.playPart(i),
-                      )
-                  else if (failure != null)
+                        onSource: (s) => openUrl(s.url),
+                      ),
+                    if (sources.isNotEmpty)
+                      _References(sources, onOpen: (s) => openUrl(s.url)),
+                  ] else if (failure != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            lessonFailureMessage(failure, bookmark.source),
+                            bookmark == null
+                                ? topicFailureMessage(failure)
+                                : lessonFailureMessage(
+                                    failure,
+                                    bookmark.source,
+                                  ),
                             style: message,
                           ),
                           // The same link will not have more a second later.
@@ -199,7 +303,10 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
                     )
                   else
                     _Waiting(
-                      bookmark.source == BookmarkSource.youtube
+                      bookmark == null
+                          ? 'Going through your links and putting them '
+                                'together…'
+                          : bookmark.source == BookmarkSource.youtube
                           ? 'Going through the video to explain it to you…'
                           : 'Reading the page to explain it to you…',
                       style: message,
@@ -245,21 +352,65 @@ class _Waiting extends StatelessWidget {
 /// One part of the lesson; tapping it plays from there.
 class _PartText extends StatelessWidget {
   const _PartText({
-    required this.text,
+    required this.part,
+    required this.sources,
     required this.locale,
     required this.current,
     required this.onTap,
+    required this.onSource,
     super.key,
   });
 
-  final String text;
+  final LessonPart part;
+  final List<LessonSource> sources;
   final Locale locale;
   final bool current;
   final VoidCallback onTap;
+  final ValueChanged<LessonSource> onSource;
 
   @override
   Widget build(BuildContext context) {
     final palette = BookmarkPalette.of(context);
+    final heading = part.heading;
+    final refs = part.refs.where((r) => r < sources.length);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (heading != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 14, 8, 0),
+            child: Semantics(
+              header: true,
+              child: Text(
+                heading,
+                locale: locale,
+                style: headlineStyle(17, height: 23, color: palette.titleText),
+              ),
+            ),
+          ),
+        _text(palette),
+        if (refs.isNotEmpty)
+          Wrap(
+            children: [
+              for (final r in refs)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 40),
+                    padding: EdgeInsets.zero,
+                  ),
+                  onPressed: () => onSource(sources[r]),
+                  child: Text(
+                    '[${r + 1}]',
+                    semanticsLabel: 'Reference ${r + 1}: ${sources[r].title}',
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _text(BookmarkPalette palette) {
     return Semantics(
       selected: current,
       button: true,
@@ -274,13 +425,54 @@ class _PartText extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
             child: Text(
-              text,
+              part.text,
               locale: locale,
               style: sansStyle(17, height: 27, color: palette.titleText),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The bookmarks a piece was made from, numbered as in the text.
+class _References extends StatelessWidget {
+  const _References(this.sources, {required this.onOpen});
+
+  final List<LessonSource> sources;
+  final ValueChanged<LessonSource> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BookmarkPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 20, 8, 4),
+          child: Semantics(
+            header: true,
+            child: Text(
+              'References',
+              style: headlineStyle(17, height: 23, color: palette.titleText),
+            ),
+          ),
+        ),
+        for (final (i, s) in sources.indexed)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            leading: Text(s.used ? '[${i + 1}]' : '–'),
+            title: Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              s.used
+                  ? Uri.tryParse(s.url)?.host ?? s.url
+                  : "Left out: couldn't be read",
+            ),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => onOpen(s),
+          ),
+      ],
     );
   }
 }
@@ -307,6 +499,8 @@ class _Controls extends StatelessWidget {
               : "Couldn't play this part."
         : controller.finished
         ? 'Finished'
+        : controller.silent
+        ? 'Listen to this'
         : controller.waiting
         ? 'Getting the voice ready…'
         : 'Part ${controller.part + 1} of $partCount';

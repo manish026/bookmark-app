@@ -9,12 +9,14 @@ import 'package:bookmark_app/digest/android_digest_platform.dart';
 import 'package:bookmark_app/digest/digest_platform.dart';
 import 'package:bookmark_app/firebase_options.dart';
 import 'package:bookmark_app/lesson/file_lesson_store.dart';
+import 'package:bookmark_app/lesson/file_topic_store.dart';
 import 'package:bookmark_app/lesson/just_audio_lesson_player.dart';
 import 'package:bookmark_app/share/share_intake.dart';
 import 'package:bookmarks_data/bookmarks_data.dart';
 import 'package:bookmarks_domain/bookmarks_domain.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:features_bookmarks/features_bookmarks.dart' show Lessons;
+import 'package:features_bookmarks/features_bookmarks.dart'
+    show Lessons, Topics;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -77,6 +79,7 @@ Future<AppDependencies> bootstrap({
     emulatorPort: config.useEmulator ? config.firestoreEmulatorPort : null,
   );
 
+  final learning = await _startLessons(config);
   return AppDependencies.forPlatform(
     isWeb: kIsWeb,
     authRepository: FirebaseAuthRepository(
@@ -89,7 +92,8 @@ Future<AppDependencies> bootstrap({
     ),
     pendingQueue: SharedPreferencesPendingQueue(),
     nativeMetadataFetcher: () => HttpMetadataFetcher(createSafeHttpClient()),
-    lessons: await _startLessons(config),
+    lessons: learning?.lessons,
+    topics: learning?.topics,
     digest: await _startDigest(config),
     digestWriter: digestWriterFor(config),
     digestTime: parseDigestTime(config.digestTime),
@@ -151,7 +155,7 @@ DigestWriter? digestWriterFor(AppConfig config) {
 }
 
 /// The lesson service client for [config]; null when no valid URL is set.
-LessonService? lessonServiceFor(AppConfig config) {
+WorkerLessonService? lessonServiceFor(AppConfig config) {
   final url = _serviceUrl(config);
   return url == null
       ? null
@@ -164,7 +168,9 @@ LessonService? lessonServiceFor(AppConfig config) {
 
 /// Lessons on Android, when the service is set. A phone that cannot play them
 /// still gets the rest of the app.
-Future<Lessons?> _startLessons(AppConfig config) async {
+Future<({Lessons lessons, Topics topics})?> _startLessons(
+  AppConfig config,
+) async {
   final service = lessonServiceFor(config);
   if (kIsWeb ||
       defaultTargetPlatform != TargetPlatform.android ||
@@ -174,9 +180,15 @@ Future<Lessons?> _startLessons(AppConfig config) async {
   try {
     final support = await getApplicationSupportDirectory();
     return (
-      service: service,
-      store: FileLessonStore(Directory('${support.path}/lessons')),
-      player: await JustAudioLessonPlayer.start(),
+      lessons: (
+        service: service,
+        store: FileLessonStore(Directory('${support.path}/lessons')),
+        player: await JustAudioLessonPlayer.start(),
+      ),
+      topics: (
+        service: service,
+        store: FileTopicStore(Directory('${support.path}/topics')),
+      ),
     );
   } on Object catch (error) {
     debugPrint('Lessons are off: $error');

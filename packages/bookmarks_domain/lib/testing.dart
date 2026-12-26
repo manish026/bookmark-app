@@ -626,3 +626,89 @@ class InMemoryPromptStateStore implements PromptStateStore {
   @override
   Future<void> save(SignInPromptState state) async => this.state = state;
 }
+
+/// [TopicService] with set answers that records what it is asked.
+class FakeTopicService implements TopicService {
+  /// Result of [group]; by default all links are one topic.
+  Result<List<LinkGroup>>? groups;
+
+  /// Failures of [notes], by bookmark id.
+  final unreadable = <String, Failure>{};
+
+  /// Result of [combine]; null writes one part per source.
+  Result<Lesson>? combined;
+
+  /// Ids offered for grouping, per call.
+  final grouped = <List<String>>[];
+
+  /// Ids read, in order.
+  final read = <String>[];
+
+  /// Ids combined, per call.
+  final pieces = <List<String>>[];
+
+  @override
+  Future<Result<List<LinkGroup>>> group(List<Bookmark> links) async {
+    final ids = [for (final l in links) l.id];
+    grouped.add(ids);
+    return groups ?? Result.ok([(en: 'Maize', hi: 'मक्का', links: ids)]);
+  }
+
+  @override
+  Future<Result<String>> notes(Bookmark link) async {
+    read.add(link.id);
+    final failure = unreadable[link.id];
+    return failure == null
+        ? Result.ok('notes ${link.id}')
+        : Result.err(failure);
+  }
+
+  @override
+  Future<Result<Lesson>> combine(
+    List<LinkNotes> sources,
+    LessonLanguage language,
+  ) async {
+    pieces.add([for (final s in sources) s.link.id]);
+    return combined ??
+        Result.ok(
+          Lesson(
+            language: language,
+            title: 'All about maize',
+            parts: [
+              for (final (i, s) in sources.indexed)
+                LessonPart(
+                  text: 'text ${s.link.id}',
+                  signature: 's',
+                  heading: 'About ${s.link.id}',
+                  refs: [i],
+                ),
+            ],
+          ),
+        );
+  }
+}
+
+/// [TopicStore] in memory.
+class InMemoryTopicStore implements TopicStore {
+  /// Topics stored.
+  FoundTopics? found;
+
+  /// Notes by bookmark id.
+  final kept = <String, String>{};
+
+  @override
+  Future<FoundTopics?> topics() async => found;
+
+  @override
+  Future<void> saveTopics(FoundTopics found) async => this.found = found;
+
+  @override
+  Future<String?> notes(String bookmarkId) async => kept[bookmarkId];
+
+  @override
+  Future<void> saveNotes(String bookmarkId, String notes) async =>
+      kept[bookmarkId] = notes;
+
+  @override
+  Future<void> deleteNotes(String bookmarkId) async => kept.remove(bookmarkId);
+}

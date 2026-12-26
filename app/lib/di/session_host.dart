@@ -165,6 +165,7 @@ Future<void> _requestSignIn(BuildContext context) async {
 List<Override> _commonOverrides(AppDependencies deps) => [
   metadataFetcherProvider.overrideWithValue(deps.metadataFetcher),
   lessonsProvider.overrideWithValue(deps.lessons),
+  topicsProvider.overrideWithValue(deps.topics),
   pendingQueueProvider.overrideWithValue(deps.pendingQueue),
   enrichmentEnabledProvider.overrideWithValue(deps.enrichmentEnabled),
   promptStateStoreProvider.overrideWithValue(deps.promptStateStore),

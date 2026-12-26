@@ -7,10 +7,10 @@ import 'package:core/core.dart';
 import 'package:http/http.dart' as http;
 import 'package:metadata/src/article_reader.dart';
 
-/// [LessonService] over the project's Cloudflare Worker (`worker/`), which
+/// [LessonService] and [TopicService] over the project's Cloudflare Worker (`worker/`), which
 /// holds the model keys. The app sends the page's title and public text, or a
 /// YouTube video's id: the Worker has its transcript read.
-final class WorkerLessonService implements LessonService {
+final class WorkerLessonService implements LessonService, TopicService {
   /// Creates a client for the Worker at [endpoint] (its base URL).
   WorkerLessonService({
     required Uri endpoint,
@@ -49,8 +49,7 @@ final class WorkerLessonService implements LessonService {
           ...sent,
         }, writeTimeout);
         if (response.statusCode != 200) return Result.err(_failure(response));
-        final json =
-            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, Object?>;
+        final json = _json(response);
         final lesson = Lesson.fromJson({
           ...json,
           'language': language.name,
@@ -62,10 +61,76 @@ final class WorkerLessonService implements LessonService {
       });
 
   @override
+  Future<Result<List<LinkGroup>>> group(List<Bookmark> links) => _guard(
+    () async {
+      final response = await _post('/groups', {
+        'links': [
+          for (final l in links)
+            {
+              'title': l.title ?? l.siteName ?? l.normalizedUrl,
+              'text': l.description ?? '',
+            },
+        ],
+      }, speakTimeout);
+      if (response.statusCode != 200) return Result.err(_failure(response));
+      return Result.ok([
+        for (final g in _json(response)['groups']! as List<Object?>)
+          if (g case {
+            'name': {'en': final String en, 'hi': final String hi},
+            'links': final List<Object?> at,
+          })
+            (en: en, hi: hi, links: [for (final i in at) links[i! as int].id]),
+      ]);
+    },
+  );
+
+  @override
+  Future<Result<String>> notes(Bookmark link) => _guard(() async {
+    final source = await _source(link);
+    final failure = source.failureOrNull;
+    if (failure != null) return Result.err(failure);
+    final response = await _post('/notes', {
+      'title': link.title ?? '',
+      ...source.valueOrNull!,
+    }, writeTimeout);
+    return response.statusCode == 200
+        ? Result.ok(_json(response)['notes']! as String)
+        : Result.err(_failure(response));
+  });
+
+  @override
+  Future<Result<Lesson>> combine(
+    List<LinkNotes> sources,
+    LessonLanguage language,
+  ) => _guard(() async {
+    final response = await _post('/piece', {
+      'lang': language.name,
+      'sources': [
+        for (final s in sources) {'title': s.link.title ?? '', 'text': s.notes},
+      ],
+    }, writeTimeout);
+    if (response.statusCode != 200) return Result.err(_failure(response));
+    final lesson = Lesson.fromJson({
+      ..._json(response),
+      'language': language.name,
+    });
+    final known = lesson.parts.every(
+      (p) => p.refs.every((r) => r >= 0 && r < sources.length),
+    );
+    return lesson.parts.isEmpty || !known
+        ? const Result.err(Unknown('Unusable piece'))
+        : Result.ok(lesson);
+  });
+
+  static Map<String, Object?> _json(http.Response response) =>
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, Object?>;
+
+  @override
   Future<Result<Uint8List>> speak(LessonPart part, LessonLanguage language) =>
       _guard(() async {
         final response = await _post('/speak', {
-          ...part.toJson(),
+          'text': part.text,
+          'sig': part.signature,
           'lang': language.name,
         }, speakTimeout);
         return response.statusCode == 200 && response.bodyBytes.isNotEmpty

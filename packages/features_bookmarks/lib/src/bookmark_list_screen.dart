@@ -18,6 +18,8 @@ import 'package:features_bookmarks/src/sign_in_prompt_host.dart';
 import 'package:features_bookmarks/src/tag_editor_sheet.dart';
 import 'package:features_bookmarks/src/theme/bookmark_palette.dart';
 import 'package:features_bookmarks/src/theme/bookmark_text.dart';
+import 'package:features_bookmarks/src/topics/for_you.dart';
+import 'package:features_bookmarks/src/topics/topic_providers.dart';
 import 'package:features_bookmarks/src/url_opener.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -128,6 +130,7 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
       return;
     }
     unawaited(ref.read(lessonsProvider)?.store.delete(b.id));
+    unawaited(ref.read(topicsProvider)?.store.deleteNotes(b.id));
     final palette = BookmarkPalette.of(context);
     final title = b.title?.trim().isNotEmpty ?? false
         ? b.title!
@@ -324,6 +327,8 @@ class _BookmarkListScreenState extends ConsumerState<BookmarkListScreen> {
     final now = DateTime.now();
     return CustomScrollView(
       slivers: [
+        if (section == LibrarySection.library && !filtered)
+          const SliverToBoxAdapter(child: ForYou()),
         const SliverToBoxAdapter(child: SectionHeaderRow()),
         const SliverToBoxAdapter(child: SourceFilterChips()),
         if (tag != null && tag.trim().isNotEmpty)

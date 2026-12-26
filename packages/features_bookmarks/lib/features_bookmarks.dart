@@ -22,4 +22,6 @@ export 'src/sign_in_prompt_host.dart';
 export 'src/tag_editor_sheet.dart';
 export 'src/theme/bookmark_palette.dart';
 export 'src/theme/bookmark_text.dart';
+export 'src/topics/for_you.dart';
+export 'src/topics/topic_providers.dart';
 export 'src/url_opener.dart';

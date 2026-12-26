@@ -23,7 +23,9 @@ void main() {
 
   LessonController make({LessonLanguage phone = LessonLanguage.en}) =>
       LessonController(
-        bookmark: makeBookmark('a', title: 'T'),
+        id: 'a',
+        title: 'T',
+        write: (language) => service.write(makeBookmark('a'), language),
         service: service,
         store: store,
         player: player,

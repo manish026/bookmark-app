@@ -13,6 +13,7 @@ export 'src/sign_in_prompt.dart';
 export 'src/source_detector.dart';
 export 'src/sync_state_stores.dart';
 export 'src/tag_normalizer.dart';
+export 'src/topic.dart';
 export 'src/usecases/delete_bookmark.dart';
 export 'src/usecases/enrich_pending_bookmarks.dart';
 export 'src/usecases/flush_pending_shares.dart';
