@@ -357,7 +357,7 @@ All from the repo root unless noted. `DEVICE` ids come from `flutter devices`.
 | `DEVICE=<id> tool/e2e.sh` | App e2e flows against the emulators (`USE_EMULATOR=true`) | A device or simulator, Node, Java 21 |
 | `DEVICE=emulator-5554 EMULATOR_HOST=10.0.2.2 tool/e2e.sh` | Same on the Android emulator | Android emulator |
 | `DEVICE=<id> tool/data_integration_test.sh` | Firestore repository integration test against the emulators | Same as e2e |
-| `tool/android_unit_test.sh` | `./gradlew testDebugUnitTest` in `app/android` | Java 17, Android SDK |
+| `tool/android_unit_test.sh` | `./gradlew :app:testDebugUnitTest` in `app/android` | Java 17, Android SDK |
 
 The scripts use the `firebase` CLI from `PATH`, else `npx --yes firebase-tools@<pinned version>` (the pinned version, currently 15.36.0, lives in `tool/lib/firebase_cli.sh`). The emulators need **Java 21 or newer** (the current Firebase CLI refuses older versions); the Android Gradle unit-test script still uses Java 17.
 All of these use the emulator project `demo-bookmark`; none touch your real
