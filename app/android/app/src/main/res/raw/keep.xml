@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Used by name from Dart, so the release build cannot see that it is used. -->
+<!-- Used by name from Dart, so the release build cannot see that they are used:
+     the notification icon, and the lock-screen buttons of lessons. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_notification" />
+    tools:keep="@drawable/ic_notification,@drawable/audio_service_*" />
