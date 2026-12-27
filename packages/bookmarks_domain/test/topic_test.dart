@@ -32,8 +32,31 @@ void main() {
         group(['b', 'a', 'y']),
         group(['p', 'q']),
       ], known);
-      expect([for (final t in found) t.id], ['t2', 't1', 'topic-p']);
+      expect([for (final t in found.take(2)) t.id], ['t2', 't1']);
+      expect(found.last.id, startsWith('topic-'));
       expect(found.first.links, ['c', 'd', 'x']);
+    });
+
+    test('one shared link does not hand on the piece', () {
+      final found = topicsFrom(
+        [
+          group(['x', 'a']),
+        ],
+        [
+          topic('t1', ['a', 'b', 'c']),
+        ],
+      );
+      expect(found.single.id, isNot('t1'));
+    });
+
+    test('a new topic never gets the id of one that went away', () {
+      final old = topicsFrom([
+        group(['a', 'b']),
+      ], []);
+      final found = topicsFrom([
+        group(['a', 'x']),
+      ], []);
+      expect(found.single.id, isNot(old.single.id));
     });
 
     test('a split topic never gives two topics one id', () {

@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:bookmarks_domain/src/bookmark.dart';
 import 'package:bookmarks_domain/src/lesson.dart';
 import 'package:core/core.dart';
+import 'package:crypto/crypto.dart';
 
 /// Most links offered for grouping; the newest are taken.
 const maxGroupLinks = 60;
@@ -50,8 +53,17 @@ final class Topic {
 /// Links the service found to belong together, as ids.
 typedef LinkGroup = ({String en, String hi, List<String> links});
 
-/// Topics for [groups]. A group keeps the id of the [known] topic it shares
-/// most links with, so a piece already made stays with it.
+/// Whether what was made from the links [before] still fits the links [now]:
+/// two or more of them are left, and that is most of them.
+bool isSameTopic(Iterable<String> before, Iterable<String> now) {
+  final links = now.toSet();
+  final shared = before.where(links.contains).length;
+  return shared > 1 && shared * 2 > before.length;
+}
+
+/// Topics for [groups]. A group that [isSameTopic] as a [known] one keeps its
+/// id, so a piece already made stays with it. Other ids come from all links of
+/// the group: pieces of topics that went away are still stored under theirs.
 List<Topic> topicsFrom(List<LinkGroup> groups, List<Topic> known) {
   final free = [...known];
   final used = <String>{};
@@ -62,10 +74,12 @@ List<Topic> topicsFrom(List<LinkGroup> groups, List<Topic> known) {
         var most = 0;
         for (final topic in free) {
           final shared = topic.links.where(group.links.contains).length;
-          if (shared > most) (same, most) = (topic, shared);
+          if (shared > most && isSameTopic(topic.links, group.links)) {
+            (same, most) = (topic, shared);
+          }
         }
         free.remove(same);
-        var id = same?.id ?? 'topic-${group.links.first}';
+        var id = same?.id ?? _topicId(group.links);
         while (!used.add(id) || free.any((t) => t.id == id)) {
           id = '$id+';
         }
@@ -73,6 +87,9 @@ List<Topic> topicsFrom(List<LinkGroup> groups, List<Topic> known) {
       }(),
   ];
 }
+
+String _topicId(List<String> links) =>
+    'topic-${sha256.convert(utf8.encode(([...links]..sort()).join('\n')))}';
 
 /// Notes on one link.
 typedef LinkNotes = ({Bookmark link, String notes});

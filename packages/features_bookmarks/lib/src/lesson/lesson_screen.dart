@@ -118,6 +118,12 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
               store: topics.store,
             )(links, language),
       autoPlay: widget.listen,
+      fits: topic == null
+          ? null
+          : (lesson) => isSameTopic(
+              lesson.sources.map((s) => s.id),
+              links.map((b) => b.id),
+            ),
       service: lessons.service,
       store: lessons.store,
       player: lessons.player,

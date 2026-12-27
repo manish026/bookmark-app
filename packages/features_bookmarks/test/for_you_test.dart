@@ -150,6 +150,23 @@ void main() {
     expect(find.textContaining('Update with'), findsNothing);
   });
 
+  testWidgets('a piece saved from other links is not shown', (tester) async {
+    await show(tester, pair());
+    await tap(tester, find.text('Read'));
+    final id = pieces.lessons.keys.single;
+    final saved = pieces.lessons[id]!;
+    await tester.pageBack();
+    await settle(tester);
+    pieces.lessons[id] = saved.withSources([
+      for (final other in ['a', 'y', 'z'])
+        LessonSource.of(link(other, 0), used: true),
+    ]);
+    await tap(tester, find.text('Read'));
+    expect(service.pieces, hasLength(2));
+    expect(find.text('Title y'), findsNothing);
+    expect(pieces.lessons[id]!.sources.map((s) => s.id), ['a', 'b']);
+  });
+
   testWidgets('says what was left out, and when too little is left', (
     tester,
   ) async {

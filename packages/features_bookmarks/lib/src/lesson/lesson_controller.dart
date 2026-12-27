@@ -25,6 +25,7 @@ class LessonController extends ChangeNotifier {
     required LessonPlayer player,
     required LessonLanguage defaultLanguage,
     this.autoPlay = true,
+    this.fits,
     this.onWritten,
     this.onFinished,
   }) : _write = write,
@@ -49,6 +50,9 @@ class LessonController extends ChangeNotifier {
   /// Whether a lesson speaks as soon as it is open. If not, no speech is made
   /// until the user asks for it.
   final bool autoPlay;
+
+  /// Whether a stored lesson may be shown; if not, a new one is written.
+  final bool Function(Lesson lesson)? fits;
 
   /// Called when a new lesson was written.
   final void Function(Lesson lesson)? onWritten;
@@ -205,6 +209,7 @@ class LessonController extends ChangeNotifier {
 
     var lesson = fresh ? null : await _store.lesson(id, language);
     if (late()) return;
+    if (lesson != null && fits?.call(lesson) == false) lesson = null;
     LessonPlace? place;
     if (lesson == null) {
       final result = await _write(language);
