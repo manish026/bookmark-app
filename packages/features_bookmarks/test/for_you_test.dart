@@ -68,13 +68,15 @@ void main() {
     expect(find.text('For you'), findsOneWidget);
     expect(find.text('Maize'), findsOneWidget);
     expect(find.text('From 1 page and 1 video'), findsOneWidget);
+    expect(find.textContaining('Save 2 or more links'), findsNothing);
     expect(service.read, isEmpty);
     expect(service.pieces, isEmpty);
   });
 
-  testWidgets('one link makes no card and no request', (tester) async {
+  testWidgets('one link makes a hint, no card and no request', (tester) async {
     await show(tester, [link('a', 0)]);
-    expect(find.text('For you'), findsNothing);
+    expect(find.textContaining('Save 2 or more links'), findsOneWidget);
+    expect(find.text('Read'), findsNothing);
     expect(service.grouped, isEmpty);
   });
 
@@ -93,7 +95,8 @@ void main() {
     await show(tester, pair());
     await h.repo.delete('a');
     await settle(tester);
-    expect(find.text('For you'), findsNothing);
+    expect(find.textContaining('Save 2 or more links'), findsOneWidget);
+    expect(find.text('Read'), findsNothing);
   });
 
   testWidgets('Read shows the piece and makes no speech', (tester) async {

@@ -8,15 +8,16 @@ import 'package:features_bookmarks/src/topics/topic_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// One card for each subject several saved links share. Takes no space while
-/// there is none.
+/// One card for each subject several saved links share, or how to get one.
+/// Takes no space when the app has no service to make them.
 class ForYou extends ConsumerWidget {
   const ForYou({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cards = ref.watch(topicCardsProvider);
-    if (cards.isEmpty || ref.watch(lessonsProvider) == null) {
+    if (ref.watch(topicsProvider) == null ||
+        ref.watch(lessonsProvider) == null) {
       return const SizedBox.shrink();
     }
     final palette = BookmarkPalette.of(context);
@@ -34,18 +35,28 @@ class ForYou extends ConsumerWidget {
             ),
           ),
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final card in cards) _Card(card: card, hindi: hindi),
-              ],
+        if (cards.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Save 2 or more links on the same subject to read or hear them '
+              'as one piece.',
+              style: sansStyle(13, height: 18, color: palette.subtitleText),
+            ),
+          )
+        else
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final card in cards) _Card(card: card, hindi: hindi),
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }
