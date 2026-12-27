@@ -1,4 +1,4 @@
-name = "bookmark-ai"
+name = "bookmark-app"
 main = "src/index.js"
 compatibility_date = "2026-06-01"
 # Never log request bodies: they hold the text of saved pages.
