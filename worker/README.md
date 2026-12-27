@@ -36,8 +36,10 @@ Errors are `{"error": "<code>"}`: 400 `bad_request`, 413 `too_large`,
 
 - The endpoint needs no sign-in, because guests get lessons too. Anyone who
   finds the URL can call it, so the daily limits in `wrangler.toml` are what
-  protect the Sarvam credits: `DAILY_TOTAL` for everyone, `DAILY_PER_CLIENT`
-  for one network address (kept only as a hash). They reset at 00:00 UTC.
+  protect the Sarvam credits: `DAILY_TOTAL` requests for everyone and
+  `DAILY_PER_CLIENT` for one network address (kept only as a hash). Voice is
+  nearly all of the cost, so `DAILY_VOICE_TOTAL` and `DAILY_VOICE_PER_CLIENT`
+  also limit the characters spoken. All reset at 00:00 UTC.
 - The app sends the page's title and public text to this Worker, which sends
   them to Sarvam. The Worker stores and logs neither.
 

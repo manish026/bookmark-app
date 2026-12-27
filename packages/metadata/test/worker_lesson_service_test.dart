@@ -142,7 +142,7 @@ void main() {
           () => jsonResponse(body, status: status),
           text: article,
         ).write(_bm(), en)).failureOrNull;
-    expect(await write(429), isA<Offline>());
+    expect(await write(429), isA<PermissionDenied>());
     expect(await write(503), isA<Offline>());
     expect(await write(504), isA<Offline>());
     expect(await write(422), isA<InvalidInput>());

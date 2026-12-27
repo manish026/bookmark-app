@@ -10,7 +10,7 @@ const lessonSpeeds = [1.0, 1.25, 1.5];
 
 /// How many parts are spoken ahead of the one playing. More would be wasted
 /// when the user stops early.
-const _ahead = 2;
+const _ahead = 1;
 
 /// Teaches one bookmark, or one piece made from several: gets the lesson, has its parts spoken shortly before
 /// they are needed and plays them one after another.

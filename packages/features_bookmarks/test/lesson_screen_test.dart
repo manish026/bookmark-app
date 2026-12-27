@@ -56,6 +56,8 @@ void main() {
     await tap(tester, learn());
     expect(service.writes, hasLength(1));
     expect(find.text('en one'), findsOneWidget);
+    expect(service.speaks, isEmpty);
+    await tap(tester, find.byTooltip('Play'));
     expect(find.text('Part 1 of 4'), findsOneWidget);
     expect(player.isPlaying, isTrue);
     expect(h.opener.opened, isEmpty);
@@ -71,6 +73,7 @@ void main() {
   testWidgets('pause, speed, another part, the original', (tester) async {
     await show(tester, makeBookmark('a', title: 'T'));
     await tap(tester, learn());
+    await tap(tester, find.byTooltip('Play'));
     await tap(tester, find.byTooltip('Pause'));
     expect(player.isPlaying, isFalse);
     await tap(tester, find.text('1x'));
@@ -106,7 +109,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(
         h.app(
-          LessonScreen(bookmark: b),
+          LessonScreen(bookmark: b, listen: true),
           lessons: (service: service, store: store, player: player),
         ),
       );
@@ -136,11 +139,32 @@ void main() {
     service.spoken = const Result.err(Offline());
     await show(tester, makeBookmark('a', title: 'T'));
     await tap(tester, learn());
+    await tap(tester, find.byTooltip('Play'));
     expect(find.text('en one'), findsOneWidget);
     expect(find.textContaining('need internet'), findsOneWidget);
     service.spoken = null;
     await tap(tester, find.text('Try again'));
     expect(player.isPlaying, isTrue);
+  });
+
+  testWidgets('reading costs no speech, even when the words are tapped', (
+    tester,
+  ) async {
+    await show(tester, makeBookmark('a', title: 'T'));
+    await tap(tester, learn());
+    await tap(tester, find.text('en three'));
+    expect(service.speaks, isEmpty);
+    expect(player.isPlaying, isFalse);
+    expect(find.text('Listen to this'), findsOneWidget);
+  });
+
+  testWidgets('says when the listening limit is reached', (tester) async {
+    service.spoken = const Result.err(PermissionDenied());
+    await show(tester, makeBookmark('a', title: 'T'));
+    await tap(tester, learn());
+    await tap(tester, find.byTooltip('Play'));
+    expect(find.text('en one'), findsOneWidget);
+    expect(find.textContaining('limit is used up'), findsOneWidget);
   });
 
   testWidgets('deleting a link deletes its lesson', (tester) async {

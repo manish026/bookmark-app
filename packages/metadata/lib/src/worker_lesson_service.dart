@@ -177,7 +177,8 @@ final class WorkerLessonService implements LessonService, TopicService {
   static Failure _failure(http.Response response) =>
       switch (response.statusCode) {
         403 || 422 => const InvalidInput('Refused by the lesson service'),
-        429 || 503 || 504 => const Offline('Lessons are busy'),
+        429 => const PermissionDenied('Daily limit reached'),
+        503 || 504 => const Offline('Lessons are busy'),
         final code => Unknown('Lesson service: $code'),
       };
 

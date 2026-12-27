@@ -12,12 +12,15 @@ import 'package:features_bookmarks/src/url_opener.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+const _limitMessage = "Today's limit is reached. Please try again tomorrow.";
+
 /// Why there is no lesson, in the user's words.
 String lessonFailureMessage(Failure failure, BookmarkSource source) =>
     switch (failure) {
       InvalidInput() when source == BookmarkSource.youtube =>
         "Couldn't find any speech to learn from in this video.",
       InvalidInput() => "This page doesn't have enough text to learn from.",
+      PermissionDenied() => _limitMessage,
       Offline() =>
         "Couldn't make the lesson right now. Check your connection or try "
             'again later.',
@@ -29,6 +32,7 @@ String topicFailureMessage(Failure failure) => switch (failure) {
   InvalidInput() =>
     "Couldn't read enough of these links to combine them. Private posts and "
         'videos without subtitles are left out.',
+  PermissionDenied() => _limitMessage,
   Offline() =>
     "Couldn't put this together right now. Check your connection or try "
         'again later.',
@@ -39,9 +43,11 @@ String topicFailureMessage(Failure failure) => switch (failure) {
 /// with the words on screen, or for reading. Opening it is the user's
 /// request: nothing is written or spoken before that.
 class LessonScreen extends ConsumerStatefulWidget {
-  const LessonScreen({required Bookmark this.bookmark, super.key})
-    : topic = null,
-      listen = true;
+  const LessonScreen({
+    required Bookmark this.bookmark,
+    this.listen = false,
+    super.key,
+  }) : topic = null;
 
   const LessonScreen.topic({
     required TopicCard this.topic,
@@ -55,7 +61,8 @@ class LessonScreen extends ConsumerStatefulWidget {
   /// The topic combined, or null for a [bookmark].
   final TopicCard? topic;
 
-  /// Whether it speaks at once.
+  /// Whether it speaks at once. Voice is most of the cost, so otherwise none
+  /// is made until the user asks for it.
   final bool listen;
 
   static Future<void> show(BuildContext context, Bookmark bookmark) =>
@@ -272,7 +279,10 @@ class _LessonScreenState extends ConsumerState<LessonScreen> {
                             i == controller.part &&
                             !controller.finished &&
                             !controller.silent,
-                        onTap: () => controller.playPart(i),
+                        // A stray tap while reading must not cost speech.
+                        onTap: controller.silent
+                            ? null
+                            : () => controller.playPart(i),
                         onSource: (s) => openUrl(s.url),
                       ),
                     if (sources.isNotEmpty)
@@ -365,7 +375,7 @@ class _PartText extends StatelessWidget {
   final List<LessonSource> sources;
   final Locale locale;
   final bool current;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final ValueChanged<LessonSource> onSource;
 
   @override
@@ -413,7 +423,7 @@ class _PartText extends StatelessWidget {
   Widget _text(BookmarkPalette palette) {
     return Semantics(
       selected: current,
-      button: true,
+      button: onTap != null,
       child: Material(
         color: current
             ? palette.accentText.withValues(alpha: 0.10)
@@ -494,7 +504,9 @@ class _Controls extends StatelessWidget {
     final small = sansStyle(13, height: 18, color: palette.titleText);
     final problem = controller.speechFailure;
     final status = problem != null
-        ? problem is Offline
+        ? problem is PermissionDenied
+              ? "Today's listening limit is used up. You can still read it."
+              : problem is Offline
               ? 'You need internet to hear this part.'
               : "Couldn't play this part."
         : controller.finished

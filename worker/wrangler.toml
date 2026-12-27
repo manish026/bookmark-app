@@ -7,10 +7,15 @@ compatibility_date = "2026-06-01"
 SARVAM_MODEL = "sarvam-105b"
 # Reads YouTube transcripts; the next one is used when the first is busy.
 GEMINI_MODELS = "gemini-3.5-flash-lite,gemini-3.8-flash"
-# Requests per UTC day. The total is what protects the Sarvam credits.
-# One lesson is about 10: one to write it and one for each part spoken.
-DAILY_TOTAL = "1500"
-DAILY_PER_CLIENT = "300"
+# Requests per UTC day. One lesson is about 10: one to write it and one for
+# each part spoken.
+DAILY_TOTAL = "300"
+DAILY_PER_CLIENT = "100"
+# Characters spoken per UTC day. Voice is nearly all of the cost: Bulbul v4
+# flash is 2 rupees per 1000, so these are 20 and 10 rupees a day. A lesson to
+# listen to is about 2500 in English and 1600 in Hindi.
+DAILY_VOICE_TOTAL = "10000"
+DAILY_VOICE_PER_CLIENT = "5000"
 
 # Keys are secrets, never vars: npx wrangler secret put SARVAM_API_KEY, and
 # GEMINI_API_KEY for YouTube videos.

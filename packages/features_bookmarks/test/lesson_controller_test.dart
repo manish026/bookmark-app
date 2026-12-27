@@ -40,15 +40,15 @@ void main() {
     return c;
   }
 
-  test('teaches at once and speaks only two parts ahead', () async {
+  test('teaches at once and speaks only one part ahead', () async {
     final c = await started();
     expect(c.playing && player.isPlaying && !c.waiting, isTrue);
     expect(player.paths, ['a/en/0']);
-    expect(service.speaks, ['en one', 'en two', 'en three']);
+    expect(service.speaks, ['en one', 'en two']);
     player.end();
     await settle();
     expect(player.paths, ['a/en/0', 'a/en/1']);
-    expect(service.speaks, ['en one', 'en two', 'en three', 'en four']);
+    expect(service.speaks, ['en one', 'en two', 'en three']);
     expect(c.part, 1);
   });
 

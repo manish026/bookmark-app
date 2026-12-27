@@ -3,7 +3,8 @@
 import { ApiError } from './sarvam.js';
 
 const SPEECH_URL = 'https://api.sarvam.ai/text-to-speech';
-const VOICE = 'priya';
+const MODEL = 'bulbul:v4-flash';
+const VOICE = 'ishita_enhi_companion';
 const encoder = new TextEncoder();
 
 const hmacKey = (env) =>
@@ -57,7 +58,7 @@ export async function speak({ text, lang }, env, fetcher) {
       body: JSON.stringify({
         text,
         target_language_code: `${lang}-IN`,
-        model: env.SPEECH_MODEL ?? 'bulbul:v3',
+        model: env.SPEECH_MODEL ?? MODEL,
         speaker: env.SPEECH_VOICE ?? VOICE,
         output_audio_codec: 'mp3',
       }),

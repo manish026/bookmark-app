@@ -4,11 +4,14 @@ import { take } from './quota.js';
 
 /** One instance counts every request, so the daily total is exact. */
 export class Quota extends DurableObject {
-  async allow(client, limits) {
+  /** `voice` is how many characters the request has spoken; often 0. */
+  async allow(client, voice, limits) {
     const day = new Date().toISOString().slice(0, 10);
-    const next = take(await this.ctx.storage.get('counts'), day, client, limits);
-    if (next === null) return false;
-    await this.ctx.storage.put('counts', next);
+    const { storage } = this.ctx;
+    const counts = take(await storage.get('counts'), day, client, limits.requests);
+    const spoken = take(await storage.get('voice'), day, client, limits.voice, voice);
+    if (counts === null || (voice > 0 && spoken === null)) return false;
+    await storage.put(voice > 0 ? { counts, voice: spoken } : { counts });
     return true;
   }
 }
@@ -24,12 +27,18 @@ async function hash(text) {
 export default {
   fetch(request, env) {
     const limits = {
-      total: Number(env.DAILY_TOTAL),
-      perClient: Number(env.DAILY_PER_CLIENT),
+      requests: {
+        total: Number(env.DAILY_TOTAL),
+        perClient: Number(env.DAILY_PER_CLIENT),
+      },
+      voice: {
+        total: Number(env.DAILY_VOICE_TOTAL),
+        perClient: Number(env.DAILY_VOICE_PER_CLIENT),
+      },
     };
     const quota = env.QUOTA.get(env.QUOTA.idFromName('global'));
     return handle(request, env, {
-      allow: async (client) => quota.allow(await hash(client), limits),
+      allow: async (client, voice) => quota.allow(await hash(client), voice, limits),
       fetcher: fetch,
     });
   },

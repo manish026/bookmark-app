@@ -35,7 +35,10 @@ async function readBody(request) {
   }
 }
 
-/** Routes one request. `allow(client)` says whether the quota has room. */
+/**
+ * Routes one request. `allow(client, voice)` says whether the quota has room
+ * for it and for speaking `voice` characters.
+ */
 export async function handle(request, env, { allow, fetcher }) {
   try {
     const { pathname } = new URL(request.url);
@@ -50,7 +53,8 @@ export async function handle(request, env, { allow, fetcher }) {
     await verify?.(input, env);
     // Only valid requests count, and they count before the model is called.
     const client = request.headers.get('cf-connecting-ip') ?? 'unknown';
-    if (!(await allow(client))) throw new ApiError(429, 'daily_limit');
+    const voice = pathname === '/speak' ? input.text.length : 0;
+    if (!(await allow(client, voice))) throw new ApiError(429, 'daily_limit');
     const result = await run(input, env, fetcher);
     return result instanceof Response ? result : json(200, result);
   } catch (error) {

@@ -124,6 +124,14 @@ describe('take', () => {
     assert.equal(take(c, 'd1', 'c', limits), null);
     assert.deepEqual(take(c, 'd2', 'a', limits), { day: 'd2', total: 1, clients: { a: 1 } });
   });
+  it('counts amounts, and refuses when a limit is not set', () => {
+    const c = take(undefined, 'd1', 'a', { total: 1000, perClient: 500 }, 400);
+    assert.equal(c.total, 400);
+    assert.equal(take(c, 'd1', 'a', { total: 1000, perClient: 500 }, 101), null);
+    assert.equal(take(c, 'd1', 'a', { total: 1000, perClient: 500 }, 100).total, 500);
+    assert.equal(take(c, 'd1', 'b', { total: 1000, perClient: 500 }, 700), null);
+    assert.equal(take(undefined, 'd1', 'a', { total: NaN, perClient: NaN }, 1), null);
+  });
 });
 
 describe('POST /digest', () => {
@@ -232,6 +240,7 @@ describe('/lesson and /speak', () => {
   const page = { title: 'T', text: 'Sow maize in December. '.repeat(80), lang: 'en' };
   const paragraphs = Array.from({ length: 6 }, (_, i) => `Idea ${i + 1} is simple. It has a reason.`);
   const reply = `TAGS: Farming, खेती, #maize, farming\n\n${paragraphs.join('\n\n')}`;
+  const counted = [];
   const call = async (path, body, answers = [], e = env) => {
     const calls = [];
     const fetcher = async (url, init) => {
@@ -240,7 +249,8 @@ describe('/lesson and /speak', () => {
       return typeof a === 'string' ? Response.json({ choices: [{ message: { content: a } }] }) : a;
     };
     const request = new Request(`https://w.example${path}`, { method: 'POST', body: JSON.stringify(body) });
-    const response = await handle(request, e, { allow: async () => true, fetcher });
+    const allow = async (_, voice) => (counted.push(voice), true);
+    const response = await handle(request, e, { allow, fetcher });
     return { response, calls };
   };
   const audio = () => Response.json({ audios: [btoa('ID3x')] });
@@ -253,6 +263,7 @@ describe('/lesson and /speak', () => {
     assert.deepEqual(body.tags, ['farming', 'maize']);
     assert.equal(body.source, null);
     const spoken = await call('/speak', { ...body.parts[0], lang: 'en' }, [audio()]);
+    assert.deepEqual(counted, [0, paragraphs[0].length]);
     assert.equal(spoken.response.headers.get('content-type'), 'audio/mpeg');
     assert.equal(await spoken.response.text(), 'ID3x');
     assert.deepEqual(
